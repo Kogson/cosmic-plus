@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::{shell::PendingLayer, utils::prelude::*};
+use crate::{backend::render::wayland::slide, shell::PendingLayer, utils::prelude::*};
 use smithay::{
     desktop::{LayerSurface, PopupKind, WindowSurfaceType, layer_map_for_output},
     output::Output,
@@ -55,6 +55,7 @@ impl WlrLayerShellHandler for State {
     }
 
     fn layer_destroyed(&mut self, surface: WlrLayerSurface) {
+        slide::closed(surface.wl_surface());
         let mut shell = self.common.shell.write();
         let maybe_output = shell
             .outputs()

@@ -29,7 +29,11 @@ use smithay::{
 };
 
 use crate::{
-    backend::render::{IndicatorShader, Key, Usage, element::AsGlowRenderer},
+    backend::render::{
+        IndicatorShader, Key, Usage,
+        element::AsGlowRenderer,
+        whirl::{Picture, push_whirl},
+    },
     shell::{
         CosmicSurface, Direction, ManagedLayer, MoveResult, ResizeMode,
         element::{
@@ -54,6 +58,8 @@ pub use self::grabs::*;
 
 pub const ANIMATION_DURATION: Duration = Duration::from_millis(200);
 pub const MINIMIZE_ANIMATION_DURATION: Duration = Duration::from_millis(320);
+const OPEN_ANIMATION_DURATION: Duration = Duration::from_millis(200);
+const OPEN_ANIMATION_SIZE: f32 = 0.92;
 const SHAKE_ANIMATION_DURATION: Duration = Duration::from_millis(320);
 const SHAKE_AMPLITUDE: f32 = 10.0;
 
@@ -80,15 +86,20 @@ enum Animation {
         previous_geometry: Rectangle<i32, Local>,
         target_geometry: Rectangle<i32, Local>,
     },
-    Unminimize {
-        start: Instant,
-        previous_geometry: Rectangle<i32, Local>,
-        target_geometry: Rectangle<i32, Local>,
-    },
     Shake {
         start: Instant,
         geometry: Rectangle<i32, Local>,
     },
+    /// Swallowed by a whirlpool, or coming back out of it. The window may already be gone from the space.
+    Whirl {
+        start: Instant,
+        whole: Rectangle<i32, Local>,
+        hole: Rectangle<i32, Local>,
+        back: bool,
+        picture: Picture,
+    },
+    /// A new window pops up.
+    Open { start: Instant },
 }
 
 impl Animation {
@@ -96,17 +107,17 @@ impl Animation {
         match self {
             Animation::Tiled { start, .. } => start,
             Animation::Minimize { start, .. } => start,
-            Animation::Unminimize { start, .. } => start,
             Animation::Shake { start, .. } => start,
+            Animation::Whirl { start, .. } => start,
+            Animation::Open { start } => start,
         }
     }
 
     fn duration(&self) -> Duration {
         match self {
             Animation::Tiled { .. } => ANIMATION_DURATION,
-            Animation::Minimize { .. } | Animation::Unminimize { .. } => {
-                MINIMIZE_ANIMATION_DURATION
-            }
+            Animation::Minimize { .. } | Animation::Whirl { .. } => MINIMIZE_ANIMATION_DURATION,
+            Animation::Open { .. } => OPEN_ANIMATION_DURATION,
             Animation::Shake { .. } => SHAKE_ANIMATION_DURATION,
         }
     }
@@ -126,24 +137,23 @@ impl Animation {
 
     fn alpha(&self) -> f32 {
         match self {
-            Animation::Tiled { .. } | Animation::Shake { .. } => 1.0,
+            Animation::Tiled { .. } | Animation::Shake { .. } | Animation::Whirl { .. } => 1.0,
+            Animation::Open { .. } => ease(EaseOutCubic, 0.0, 1.0, self.progress()),
             Animation::Minimize { .. } => super::minimize_alpha(self.eased_progress()),
-            Animation::Unminimize { .. } => super::unminimize_alpha(self.eased_progress()),
         }
     }
 
-    fn previous_geometry(&self) -> &Rectangle<i32, Local> {
+    fn previous_geometry(&self, current: Rectangle<i32, Local>) -> Rectangle<i32, Local> {
         match self {
             Animation::Tiled {
                 previous_geometry, ..
-            } => previous_geometry,
+            } => *previous_geometry,
             Animation::Minimize {
                 previous_geometry, ..
-            } => previous_geometry,
-            Animation::Unminimize {
-                previous_geometry, ..
-            } => previous_geometry,
-            Animation::Shake { geometry, .. } => geometry,
+            } => *previous_geometry,
+            Animation::Shake { geometry, .. } => *geometry,
+            Animation::Whirl { whole, .. } => *whole,
+            Animation::Open { .. } => current,
         }
     }
 
@@ -166,10 +176,17 @@ impl Animation {
                 geometry.loc.x += offset;
                 return geometry;
             }
-            Animation::Minimize {
-                target_geometry, ..
+            Animation::Open { .. } => {
+                let size: f32 = ease(EaseOutCubic, OPEN_ANIMATION_SIZE, 1.0, self.progress());
+                let mut geometry = current_geometry;
+                geometry.size = geometry.size.to_f64().upscale(size as f64).to_i32_round();
+                geometry.loc += (current_geometry.size - geometry.size)
+                    .to_point()
+                    .downscale(2);
+                return geometry;
             }
-            | Animation::Unminimize {
+            Animation::Whirl { whole, .. } => return *whole,
+            Animation::Minimize {
                 target_geometry, ..
             } => *target_geometry,
             Animation::Tiled { .. } => {
@@ -182,7 +199,7 @@ impl Animation {
                 }
             }
         };
-        let previous_rect = *self.previous_geometry();
+        let previous_rect = self.previous_geometry(current_geometry);
 
         ease(
             Linear, // The progress is already eased using a function
@@ -404,14 +421,13 @@ impl FloatingLayout {
         if animate {
             if let Some(existing_anim) = self.animations.get_mut(&mapped) {
                 match existing_anim {
-                    Animation::Unminimize {
-                        target_geometry, ..
-                    } => {
-                        *target_geometry = geometry;
+                    Animation::Whirl { whole, .. } => {
+                        *whole = geometry;
                     }
                     Animation::Minimize { .. }
                     | Animation::Tiled { .. }
-                    | Animation::Shake { .. } => {}
+                    | Animation::Shake { .. }
+                    | Animation::Open { .. } => {}
                 }
             } else {
                 self.animations.insert(
@@ -698,14 +714,50 @@ impl FloatingLayout {
         self.space.refresh();
         let target_geometry = self.space.element_geometry(&mapped).unwrap().as_local();
 
+        self.whirl(mapped, target_geometry, Some(from), true);
+    }
+
+    /// Lets the window vanish into `hole`, or into its own middle, or come `back` out of there.
+    pub fn whirl(
+        &mut self,
+        window: CosmicMapped,
+        whole: Rectangle<i32, Local>,
+        hole: Option<Rectangle<i32, Local>>,
+        back: bool,
+    ) {
+        let middle = whole.loc + whole.size.to_point().downscale(2);
+        let hole = hole.unwrap_or(Rectangle::new(middle, Size::default()));
+        // On its way in the other direction: turn around right where it is.
+        let done = match self.animations.get(&window) {
+            Some(anim @ Animation::Whirl { back: was_back, .. }) if *was_back != back => {
+                1.0 - anim.progress()
+            }
+            _ => 0.0,
+        };
         self.animations.insert(
-            mapped,
-            Animation::Unminimize {
-                start: Instant::now(),
-                previous_geometry: from,
-                target_geometry,
+            window,
+            Animation::Whirl {
+                start: Instant::now() - MINIMIZE_ANIMATION_DURATION.mul_f32(done),
+                whole,
+                hole,
+                back,
+                picture: Picture::default(),
             },
         );
+    }
+
+    pub fn is_coming_back(&self, window: &CosmicMapped) -> bool {
+        matches!(
+            self.animations.get(window),
+            Some(Animation::Whirl { back: true, .. })
+        )
+    }
+
+    /// The window was just opened.
+    pub fn pop_up(&mut self, window: &CosmicMapped) {
+        let start = Instant::now();
+        self.animations
+            .insert(window.clone(), Animation::Open { start });
     }
 
     pub fn unmap(
@@ -1504,6 +1556,18 @@ impl FloatingLayout {
         self.refresh(); //fixup any out of bounds elements
     }
     #[profiling::function]
+    /// Where a window is drawn before its animation moves it, and how visible it is.
+    fn drawn_from(&self, elem: &CosmicMapped, alpha: f32) -> (Rectangle<i32, Local>, f32) {
+        let current = self.space.element_geometry(elem).map(RectExt::as_local);
+        match self.animations.get(elem) {
+            Some(anim) => (
+                anim.previous_geometry(current.unwrap_or_default()),
+                alpha * anim.alpha(),
+            ),
+            None => (current.unwrap(), alpha),
+        }
+    }
+
     pub fn render_popups<R>(
         &self,
         renderer: &mut R,
@@ -1527,11 +1591,11 @@ impl FloatingLayout {
             .map(|(elem, _)| elem)
             .chain(self.space.elements().rev())
         {
-            let (geometry, alpha) = self
-                .animations
-                .get(elem)
-                .map(|anim| (*anim.previous_geometry(), alpha * anim.alpha()))
-                .unwrap_or_else(|| (self.space.element_geometry(elem).unwrap().as_local(), alpha));
+            let anim = self.animations.get(elem);
+            if matches!(anim, Some(Animation::Whirl { .. })) {
+                continue;
+            }
+            let (geometry, alpha) = self.drawn_from(elem, alpha);
 
             let render_location = geometry.loc - elem.geometry().loc.as_local();
             elem.push_popup_render_elements(
@@ -1576,19 +1640,35 @@ impl FloatingLayout {
         for elem in self
             .animations
             .iter()
-            .filter(|(_, anim)| matches!(anim, Animation::Minimize { .. }))
+            .filter(|(elem, anim)| match anim {
+                Animation::Minimize { .. } => true,
+                Animation::Whirl { .. } => self.space.element_geometry(elem).is_none(),
+                _ => false,
+            })
             .map(|(elem, _)| elem)
             .chain(self.space.elements().rev())
         {
-            let (mut geometry, alpha) = self
-                .animations
-                .get(elem)
-                .map(|anim| (*anim.previous_geometry(), alpha * anim.alpha()))
-                .unwrap_or_else(|| (self.space.element_geometry(elem).unwrap().as_local(), alpha));
+            if let Some(Animation::Whirl {
+                whole,
+                hole,
+                back,
+                picture,
+                ..
+            }) = self.animations.get(elem)
+            {
+                let progress = self.animations[elem].eased_progress();
+                let gone = if *back { 1.0 - progress } else { progress };
+                push_whirl(
+                    renderer, output, elem, picture, *whole, *hole, gone, *back, alpha, push,
+                );
+                continue;
+            }
+
+            let (mut geometry, alpha) = self.drawn_from(elem, alpha);
             let render_location = geometry.loc - elem.geometry().loc.as_local();
 
             let maybe_map = if let Some(anim) = self.animations.get(elem) {
-                let original_geo = anim.previous_geometry();
+                let original_geo = geometry;
                 geometry = anim.geometry(
                     output_geometry,
                     self.space

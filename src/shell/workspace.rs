@@ -751,6 +751,19 @@ impl Workspace {
         Some((mapped.active_window(), layer))
     }
 
+    /// The window that disappears because this surface closes, and where it is. All it has now is its last look.
+    pub fn closing<S>(&self, surface: &S) -> Option<(CosmicMapped, Rectangle<i32, Local>)>
+    where
+        CosmicSurface: PartialEq<S>,
+    {
+        let mapped = self.element_for_surface(surface)?;
+        if mapped.stack_ref().is_some_and(|stack| stack.len() > 1) {
+            return None;
+        }
+        mapped.active_window().last_look().close();
+        Some((mapped.clone(), self.element_geometry(mapped)?))
+    }
+
     pub fn fullscreen_geometry_for_surface(
         &self,
         surface: &CosmicSurface,
@@ -1088,6 +1101,7 @@ impl Workspace {
             .mapped()
             .find(|m| m.windows().any(|(ref s, _)| s == surface))
             .cloned()?;
+        let whole = self.element_geometry(&mapped);
         let was_maximized = if let Some(MaximizedState {
             original_geometry,
             original_layer,
@@ -1098,7 +1112,7 @@ impl Workspace {
             // to get the correct animation in the tiling case.
             match original_layer {
                 ManagedLayer::Tiling if self.tiling_enabled => {
-                    self.floating_layer.unmap(&mapped, Some(to));
+                    self.floating_layer.unmap(&mapped, None);
                 }
                 _ => {}
             }
@@ -1117,7 +1131,11 @@ impl Workspace {
         mapped.configure();
 
         let was_snapped = *mapped.floating_tiled.lock().unwrap();
-        if let Some(geometry) = self.floating_layer.unmap(&mapped, Some(to)) {
+        if let Some(geometry) = self.floating_layer.unmap(&mapped, None) {
+            if let Some(whole) = whole {
+                self.floating_layer
+                    .whirl(mapped.clone(), whole, Some(to), false);
+            }
             return Some(MinimizedWindow::Floating {
                 window: mapped,
                 previous: FloatingRestoreData {
@@ -1133,6 +1151,10 @@ impl Workspace {
             .tiling_layer
             .unmap(&mapped, was_maximized.is_none().then_some(to))
         {
+            if let Some(whole) = whole {
+                self.floating_layer
+                    .whirl(mapped.clone(), whole, Some(to), false);
+            }
             return Some(MinimizedWindow::Tiling {
                 window: mapped,
                 previous: TilingRestoreData {

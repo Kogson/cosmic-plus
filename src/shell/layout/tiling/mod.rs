@@ -4002,9 +4002,7 @@ impl TilingLayout {
                 geometries.clone(),
                 output_scale,
                 percentage,
-                indicator_thickness,
                 swap_desc.is_some(),
-                theme,
                 scanout_node,
                 push,
             );
@@ -4914,9 +4912,7 @@ fn render_old_tree_windows<R>(
     geometries: Option<HashMap<NodeId, Rectangle<i32, Local>>>,
     output_scale: f64,
     percentage: f32,
-    indicator_thickness: u8,
     is_swap_mode: bool,
-    theme: &cosmic::theme::CosmicTheme,
     scanout_node: Option<DrmNode>,
     push: &mut dyn FnMut(CosmicMappedRenderElement<R>),
 ) where
@@ -4926,7 +4922,6 @@ fn render_old_tree_windows<R>(
     CosmicWindowRenderElement<R>: RenderElement<R>,
     CosmicStackRenderElement<R>: RenderElement<R>,
 {
-    let window_hint = crate::theme::active_window_hint(theme);
     let mut lower_elements = Vec::default();
     let mut shadow_elements = SmallVec::<[_; 4]>::new_const();
 
@@ -4965,22 +4960,10 @@ fn render_old_tree_windows<R>(
         percentage,
         is_swap_mode,
         |mapped, elem_geometry, geo, alpha, is_minimizing| {
-            let radius = mapped.corner_radius(geo.size.as_logical(), indicator_thickness);
-            if is_minimizing && indicator_thickness > 0 {
-                push(CosmicMappedRenderElement::FocusIndicator(
-                    IndicatorShader::focus_element(
-                        renderer,
-                        Key::Window(Usage::FocusIndicator, mapped.clone().key()),
-                        geo,
-                        indicator_thickness,
-                        radius,
-                        alpha,
-                        output_scale,
-                        [window_hint.red, window_hint.green, window_hint.blue],
-                    ),
-                ));
+            // The floating layer draws them, in a whirlpool.
+            if is_minimizing || mapped.active_window().last_look().is_closed() {
+                return;
             }
-
             mapped.push_render_elements(
                 renderer,
                 geo.loc.as_logical().to_physical_precise_round(output_scale) - elem_geometry.loc,

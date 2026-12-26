@@ -77,7 +77,10 @@ use smithay::{
 use tracing::error;
 
 use crate::{
-    backend::render::animations::spring::{Spring, SpringParams},
+    backend::render::{
+        animations::spring::{Spring, SpringParams},
+        wayland::slide,
+    },
     config::Config,
     utils::{prelude::*, quirks::WORKSPACE_OVERVIEW_NAMESPACE},
     wayland::{
@@ -2446,21 +2449,25 @@ impl Shell {
     }
 
     pub fn animations_going(&self) -> bool {
-        self.workspaces.sets.values().any(|set| {
-            set.previously_active
-                .as_ref()
-                .is_some_and(|(_, delta)| delta.is_animating())
-                || set.sticky_layer.animations_going()
-        }) || !matches!(
-            self.overview_mode,
-            OverviewMode::None | OverviewMode::Active(_)
-        ) || !matches!(
-            self.resize_mode,
-            ResizeMode::None | ResizeMode::Active(_, _)
-        ) || self
-            .workspaces
-            .spaces()
-            .any(|workspace| workspace.animations_going())
+        slide::going()
+            || self.workspaces.sets.values().any(|set| {
+                set.previously_active
+                    .as_ref()
+                    .is_some_and(|(_, delta)| delta.is_animating())
+                    || set.sticky_layer.animations_going()
+            })
+            || !matches!(
+                self.overview_mode,
+                OverviewMode::None | OverviewMode::Active(_)
+            )
+            || !matches!(
+                self.resize_mode,
+                ResizeMode::None | ResizeMode::Active(_, _)
+            )
+            || self
+                .workspaces
+                .spaces()
+                .any(|workspace| workspace.animations_going())
             || self.zoom_state.as_ref().is_some_and(|_| {
                 self.outputs().any(|o| {
                     o.user_data()
@@ -3026,6 +3033,7 @@ impl Shell {
         workspace_state: &mut WorkspaceState<State>,
         loop_handle: &LoopHandle<'static, State>,
     ) -> Option<KeyboardFocusTarget> {
+        window.last_look().open();
         let pos = self
             .pending_windows
             .iter()
@@ -3172,6 +3180,7 @@ impl Shell {
             } else {
                 workspace.floating_layer.map(mapped.clone(), None);
             }
+            workspace.floating_layer.pop_up(&mapped);
         } else {
             for mapped in workspace
                 .mapped()
@@ -3300,8 +3309,14 @@ impl Shell {
                 if let Some(stack) = mapped.stack_ref() {
                     stack.remove_idx(idx)
                 } else {
+                    let window = mapped.active_window();
+                    window.last_look().close();
+                    let whole = set.sticky_layer.element_geometry(&mapped);
                     set.sticky_layer.unmap(&mapped, None);
-                    Some(mapped.active_window())
+                    if let Some(whole) = whole {
+                        set.sticky_layer.whirl(mapped, whole, None, false);
+                    }
+                    Some(window)
                 }
             } else if let Some(idx) = set
                 .minimized_windows
@@ -3326,11 +3341,14 @@ impl Shell {
                             .active_window(),
                     )
                 }
-            } else if let Some((surface, _)) = set
-                .workspaces
-                .iter_mut()
-                .find_map(|w| w.unmap_surface(surface))
-            {
+            } else if let Some((surface, _)) = set.workspaces.iter_mut().find_map(|w| {
+                let closing = w.closing(surface);
+                let unmapped = w.unmap_surface(surface)?;
+                if let Some((window, whole)) = closing {
+                    w.floating_layer.whirl(window, whole, None, false);
+                }
+                Some(unmapped)
+            }) {
                 Some(surface)
             } else {
                 None
@@ -4584,7 +4602,10 @@ impl Shell {
             mapped.map(|m| (set, m))
         }) {
             let to = minimize_rectangle(&set.output, &mapped.active_window());
-            let geo = set.sticky_layer.unmap(&mapped, Some(to)).unwrap();
+            let whole = set.sticky_layer.element_geometry(&mapped).unwrap();
+            let geo = set.sticky_layer.unmap(&mapped, None).unwrap();
+            set.sticky_layer
+                .whirl(mapped.clone(), whole, Some(to), false);
             set.minimized_windows.push(MinimizedWindow::Floating {
                 window: mapped.clone(),
                 previous: FloatingRestoreData {

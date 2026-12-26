@@ -4,6 +4,7 @@ use std::{
     borrow::Borrow,
     cell::{Cell, RefCell},
     collections::HashMap,
+    mem,
     ops::ControlFlow,
     sync::{Arc, LazyLock, Weak},
     time::Instant,
@@ -21,8 +22,9 @@ use crate::{
                 SurfaceRenderElement,
                 blur_effect::BlurShaders,
                 clipped_surface::{CLIPPING_SHADER, ClippingShader},
-                glint::{is_bar, push_glint, slid_outline},
+                glint::{is_bar, slid_outline},
                 push_render_elements_from_surface_tree,
+                slide::{self, Card},
             },
         },
     },
@@ -94,6 +96,7 @@ pub mod element;
 pub mod hollow;
 pub mod shadow;
 pub mod wayland;
+pub mod whirl;
 use self::element::{AsGlowRenderer, CosmicElement};
 
 use super::kms::Timings;
@@ -547,6 +550,17 @@ pub fn init_shaders(renderer: &mut GlesRenderer) -> Result<(), GlesError> {
             UniformName::new("color_mode", UniformType::_1f),
         ],
     )?;
+    let whirl_shader = renderer.compile_custom_texture_shader(
+        whirl::WHIRL_SHADER,
+        &[
+            UniformName::new("window", UniformType::_2f),
+            UniformName::new("radius", UniformType::_1f),
+            UniformName::new("view", UniformType::Matrix3x3),
+            UniformName::new("pixel", UniformType::_1f),
+            UniformName::new("gone", UniformType::_1f),
+            UniformName::new("glass", UniformType::_1f),
+        ],
+    )?;
     let clipping_shader = renderer.compile_custom_texture_shader(
         CLIPPING_SHADER,
         &[
@@ -584,6 +598,9 @@ pub fn init_shaders(renderer: &mut GlesRenderer) -> Result<(), GlesError> {
     egl_context
         .user_data()
         .insert_if_missing(|| ClippingShader(clipping_shader));
+    egl_context
+        .user_data()
+        .insert_if_missing(|| whirl::WhirlShader(whirl_shader));
     egl_context
         .user_data()
         .insert_if_missing(|| ShadowShader(shadow_shader));
@@ -953,7 +970,12 @@ where
         })
         .unwrap_or_else(|| ((0., 0.).into(), 1.));
 
-    let crop_to_output = |element: WorkspaceRenderElement<R>| {
+    let crop_above = |element: WorkspaceRenderElement<R>, cut: Option<i32>| {
+        // the height to cut at, where zooming puts it
+        let bottom = cut.map_or(output_size.h, |cut| {
+            let zoomed = focal_point.y + (cut as f64 - focal_point.y) * zoom_scale;
+            ((zoomed * scale).round() as i32).clamp(0, output_size.h)
+        });
         CropRenderElement::from_element(
             RescaleRenderElement::from_element(
                 element,
@@ -964,11 +986,53 @@ where
                 zoom_scale,
             ),
             scale,
-            Rectangle::from_size(output_size),
+            Rectangle::from_size((output_size.w, bottom).into()),
         )
     };
+    let crop_to_output = |element: WorkspaceRenderElement<R>| crop_above(element, None);
+    let mut leaving_drawn = false;
 
     render_input_order::<()>(&shell, output, previous, current, element_filter, |stage| {
+        // Cards that were just closed go above everything, but never above the lock screen.
+        if !matches!(stage, Stage::ZoomUI | Stage::SessionLock(_)) {
+            if !mem::replace(&mut leaving_drawn, true) {
+                slide::draw_leaving(
+                    renderer,
+                    output,
+                    blur_strength,
+                    &mut |elem, namespace, cut| {
+                        elements.extend(
+                            crop_above(NamespacedElement::new(elem, namespace).into(), cut)
+                                .map(Into::into),
+                        )
+                    },
+                );
+            }
+        }
+
+        let mut draw_card = |renderer: &mut R, surface: &_, mut card: Card| {
+            card.namespace = output
+                .user_data()
+                .get::<OutputId>()
+                .map(|id| id.namespace_for_workspace(card.namespace))
+                .unwrap_or(card.namespace);
+            let openness = slide::openness(output, surface, &card);
+            card.draw(
+                renderer,
+                surface,
+                None,
+                openness,
+                scale,
+                blur_strength,
+                &mut |elem, cut| {
+                    elements.extend(
+                        crop_above(NamespacedElement::new(elem, card.namespace).into(), cut)
+                            .map(Into::into),
+                    )
+                },
+            );
+        };
+
         match stage {
             Stage::ZoomUI => {
                 ZoomState::render(renderer, output, &mut |elem| {
@@ -981,62 +1045,33 @@ where
                 })
             }
             Stage::LayerPopup {
+                layer,
                 popup,
                 location,
                 workspace_idx,
-                ..
             } => {
                 let mut geometry = popup.geometry().as_global();
                 geometry.loc += location;
+                let geometry = geometry.to_local(output).as_logical();
 
                 let radii = with_states(popup.wl_surface(), |states| {
-                    surface_corners(states, geometry.size.as_logical())
+                    surface_corners(states, geometry.size)
                 })
                 .unwrap_or([0; 4]);
 
-                let namespace = output
-                    .user_data()
-                    .get::<OutputId>()
-                    .map(|id| id.namespace_for_workspace(workspace_idx))
-                    .unwrap_or(workspace_idx);
-
-                push_glint(
+                draw_card(
                     renderer,
                     popup.wl_surface(),
-                    geometry.to_local(output).as_logical(),
-                    radii,
-                    1.0,
-                    scale,
-                    None,
-                    &mut |elem| {
-                        elements.extend(
-                            crop_to_output(NamespacedElement::new(elem, namespace).into())
-                                .map(Into::into),
-                        )
+                    Card {
+                        location: location.to_local(output).as_logical(),
+                        geometry,
+                        visible: geometry,
+                        outline: Some(geometry),
+                        bar_line: None,
+                        radii,
+                        namespace: workspace_idx,
+                        edge: slide::popup_edge(output, &layer, popup, geometry),
                     },
-                );
-                push_render_elements_from_surface_tree(
-                    renderer,
-                    popup.wl_surface(),
-                    location
-                        .to_local(output)
-                        .as_logical()
-                        .to_physical_precise_round(scale),
-                    geometry.to_local(output).as_logical().to_f64(),
-                    Scale::from(scale),
-                    1.0,
-                    false,
-                    radii,
-                    None,
-                    blur_strength,
-                    FRAME_TIME_FILTER,
-                    &mut |elem| {
-                        elements.extend(
-                            crop_to_output(NamespacedElement::new(elem, namespace).into())
-                                .map(Into::into),
-                        )
-                    },
-                    None,
                 )
             }
             Stage::LayerSurface {
@@ -1057,52 +1092,20 @@ where
                 })
                 .unwrap_or([0; 4]);
 
-                let namespace = output
-                    .user_data()
-                    .get::<OutputId>()
-                    .map(|id| id.namespace_for_workspace(workspace_idx))
-                    .unwrap_or(workspace_idx);
-
-                if let Some(outline) = slid_outline(&layer, geometry, padded) {
-                    push_glint(
-                        renderer,
-                        layer.wl_surface(),
-                        outline,
-                        radii,
-                        1.0,
-                        scale,
-                        is_bar(&layer).then_some(bar_line),
-                        &mut |elem| {
-                            elements.extend(
-                                crop_to_output(NamespacedElement::new(elem, namespace).into())
-                                    .map(Into::into),
-                            )
-                        },
-                    );
-                }
-                push_render_elements_from_surface_tree(
+                draw_card(
                     renderer,
                     layer.wl_surface(),
-                    location
-                        .to_local(output)
-                        .as_logical()
-                        .to_physical_precise_round(scale),
-                    geometry.to_f64(),
-                    Scale::from(scale),
-                    1.0,
-                    false,
-                    radii,
-                    padded.to_f64(),
-                    blur_strength,
-                    FRAME_TIME_FILTER,
-                    &mut |elem| {
-                        elements.extend(
-                            crop_to_output(NamespacedElement::new(elem, namespace).into())
-                                .map(Into::into),
-                        )
+                    Card {
+                        location: location.to_local(output).as_logical(),
+                        geometry,
+                        visible: padded,
+                        outline: slid_outline(&layer, geometry, padded),
+                        bar_line: is_bar(&layer).then_some(bar_line),
+                        radii,
+                        namespace: workspace_idx,
+                        edge: slide::layer_edge(&layer),
                     },
-                    None,
-                );
+                )
             }
             Stage::OverrideRedirect { surface, location } => {
                 if let Some(wl_surface) = surface.wl_surface() {

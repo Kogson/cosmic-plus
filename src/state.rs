@@ -1455,8 +1455,10 @@ impl Common {
                 fs.surface.send_frame(output, time, throttle, should_send);
             }
             active.mapped().for_each(|mapped| {
+                // Only its picture is on screen, but it has to get ready.
+                let coming_back = active.floating_layer.is_coming_back(mapped);
                 for (window, _) in mapped.windows() {
-                    let throttle = throttle(&window, window.x11_surface().is_some());
+                    let throttle = throttle(&window, window.x11_surface().is_some() || coming_back);
                     window.send_frame(output, time, throttle, should_send);
                 }
             });

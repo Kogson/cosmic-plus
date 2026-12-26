@@ -156,10 +156,22 @@ pub struct BlurElement {
     region: Vec<Rectangle<i32, Logical>>,
     offset: f64,
     passes: usize,
+    input_to_geo: Mat3,
     uniforms: Vec<Uniform<'static>>,
 }
 
 impl BlurElement {
+    /// Draws the blurred background with another shader, which may need to know where its geometry is.
+    pub fn with_shader(
+        mut self,
+        shader: GlesTexProgram,
+        uniforms: impl FnOnce(Mat3) -> Vec<Uniform<'static>>,
+    ) -> Self {
+        self.render_shader = shader;
+        self.uniforms = uniforms(self.input_to_geo);
+        self
+    }
+
     pub fn from_state<R: ImportAll + AsGlowRenderer>(
         renderer: &mut R,
         state: &mut BlurState,
@@ -298,6 +310,7 @@ impl BlurElement {
             render_shader: ClippingShader::get(renderer),
             offset: state.offset,
             passes: state.passes,
+            input_to_geo,
             region: region
                 .iter()
                 .cloned()

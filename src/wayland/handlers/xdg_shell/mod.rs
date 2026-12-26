@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{
+    backend::render::wayland::slide,
     shell::{
         CosmicSurface, ModalBehavior, PendingWindow,
         focus::target::KeyboardFocusTarget,
@@ -368,6 +369,10 @@ impl XdgShellHandler for State {
         {
             pending.fullscreen.take();
         }
+    }
+
+    fn popup_destroyed(&mut self, surface: PopupSurface) {
+        slide::closed(surface.wl_surface());
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {

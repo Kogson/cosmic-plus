@@ -14,13 +14,16 @@ use tracing::warn;
 use crate::backend::render::{
     element::AsGlowRenderer,
     wayland::{
-        blur_effect::BlurElement, clipped_surface::ClippedSurfaceRenderElement, glint::GlintElement,
+        blur_effect::BlurElement, clipped_surface::ClippedSurfaceRenderElement,
+        glint::GlintElement, kept::KeptElement,
     },
 };
 
 pub mod blur_effect;
 pub mod clipped_surface;
 pub mod glint;
+pub mod kept;
+pub mod slide;
 
 render_elements! {
     pub SurfaceRenderElement<R> where R: AsGlowRenderer + ImportAll, R::TextureId: Send;
@@ -28,6 +31,7 @@ render_elements! {
     Clipped=ClippedSurfaceRenderElement<R>,
     Wayland=WaylandSurfaceRenderElement<R>,
     Glint=GlintElement,
+    Kept=KeptElement,
 }
 
 pub fn push_render_elements_from_surface_tree<R>(

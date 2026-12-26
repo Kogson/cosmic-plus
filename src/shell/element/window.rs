@@ -499,7 +499,7 @@ impl CosmicWindow {
                     .unwrap_or(false)
             })
         });
-        if !has_buffer {
+        if !has_buffer && !self.surface().last_look().is_closed() {
             return;
         }
 

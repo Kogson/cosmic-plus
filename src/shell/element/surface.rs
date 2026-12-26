@@ -2,7 +2,10 @@ use crate::{
     backend::render::{
         element::AsGlowRenderer,
         wayland::{
-            SurfaceRenderElement, glint::push_glint, push_render_elements_from_surface_tree,
+            SurfaceRenderElement,
+            glint::push_glint,
+            kept::{LastLook, Piece},
+            push_render_elements_from_surface_tree,
         },
     },
     shell::focus::target::PointerFocusTarget,
@@ -13,6 +16,7 @@ use crate::{
 };
 use std::{
     borrow::Cow,
+    cell::{Cell, RefCell},
     sync::{
         Mutex,
         atomic::{AtomicBool, Ordering},
@@ -959,6 +963,36 @@ impl CosmicSurface {
         let mut geometry = self.0.geometry().to_f64();
         geometry.loc += location.to_f64().to_logical(scale);
 
+        let context = renderer.glow_renderer().context_id();
+        let last_look = self.last_look();
+        if let Some(pieces) = last_look.picture(&context) {
+            for piece in pieces {
+                push_above(piece.element(location, alpha).into());
+            }
+            return;
+        }
+        let (pieces, blur) = (RefCell::new(Vec::new()), Cell::new(None));
+        let keep = |elem: &SurfaceRenderElement<R>| {
+            let piece = Piece::new(&context, elem, location, scale.x);
+            pieces.borrow_mut().extend(piece);
+            if matches!(elem, SurfaceRenderElement::Blur(_)) {
+                blur.set(Some(blur_strength));
+            }
+        };
+        let push_above = &mut |elem| {
+            keep(&elem);
+            push_above(elem);
+        };
+        let mut push_below = push_below.map(|push_below| {
+            |elem| {
+                keep(&elem);
+                push_below(elem);
+            }
+        });
+        let push_below = push_below
+            .as_mut()
+            .map(|push_below| push_below as &mut dyn FnMut(SurfaceRenderElement<R>));
+
         match self.0.underlying_surface() {
             WindowSurface::Wayland(toplevel) => {
                 let surface = toplevel.wl_surface();
@@ -1001,6 +1035,16 @@ impl CosmicSurface {
                 )
             }
         }
+        let pieces = pieces.into_inner();
+        if !pieces.is_empty() {
+            last_look.keep(context, pieces, self.0.geometry(), blur.get());
+        }
+    }
+
+    pub fn last_look(&self) -> &LastLook {
+        self.0
+            .user_data()
+            .get_or_insert_threadsafe(LastLook::default)
     }
 
     pub fn x11_surface(&self) -> Option<&X11Surface> {
@@ -1054,7 +1098,8 @@ impl IsAlive for CosmicSurface {
 
 impl SpaceElement for CosmicSurface {
     fn geometry(&self) -> Rectangle<i32, Logical> {
-        SpaceElement::geometry(&self.0)
+        let last = self.last_look().geometry();
+        last.unwrap_or_else(|| SpaceElement::geometry(&self.0))
     }
 
     fn bbox(&self) -> Rectangle<i32, Logical> {

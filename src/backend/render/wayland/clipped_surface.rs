@@ -47,6 +47,11 @@ impl<R> ClippedSurfaceRenderElement<R>
 where
     R: Renderer + ImportAll,
 {
+    /// The surface without its rounded corners.
+    pub fn whole(&self) -> &WaylandSurfaceRenderElement<R> {
+        &self.inner
+    }
+
     pub fn new(
         renderer: &mut R,
         elem: WaylandSurfaceRenderElement<R>,
