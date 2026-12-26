@@ -19,6 +19,8 @@ use crate::Message;
 const SCREEN: Size = Size::new(1600.0, 900.0);
 /// Space around it, so the dot stays visible at the edges
 const MARGIN: f32 = 12.0;
+/// How close to a center line the dot jumps onto it, in pixels
+const SNAP: f32 = 8.0;
 
 // shortcut: only the mouse can move the light, add two sliders before publishing the app for everyone
 pub fn view(
@@ -104,6 +106,18 @@ fn light_at(screen: Rectangle, cursor: Point) -> [f32; 2] {
     ]
 }
 
+/// Each direction on its own, so the light can also stay in the middle of just one
+fn snap(screen: Rectangle, light: [f32; 2]) -> [f32; 2] {
+    let near = |light: f32, length: f32| {
+        if ((light - 0.5) * length).abs() <= SNAP {
+            0.5
+        } else {
+            light
+        }
+    };
+    [near(light[0], screen.width), near(light[1], screen.height)]
+}
+
 /// Same falloff as `glow` in cosmic-comp's rounded_outline.frag
 fn glow(at: Point, middle: Point, reach: f32) -> f32 {
     let t = ((at.distance(middle) / reach - 0.1) / 0.9).clamp(0.0, 1.0);
@@ -166,7 +180,11 @@ impl canvas::Program<Message, Theme, Renderer> for Preview {
         }
         let position = cursor.position().filter(|_| *dragging)?;
         let inside = Point::new(position.x - bounds.x, position.y - bounds.y);
-        let light = light_at(screen(bounds), inside);
+        let screen = screen(bounds);
+        let mut light = light_at(screen, inside);
+        if self.center_lines {
+            light = snap(screen, light);
+        }
         Some(
             Action::publish(Message::Set(GlintConfig {
                 light,
@@ -322,6 +340,17 @@ mod tests {
             // dragged far outside
             assert_eq!(light_at(screen, Point::new(-900.0, 9000.0)), [0.0, 1.0]);
         }
+    }
+
+    #[test]
+    fn dot_jumps_onto_close_center_lines() {
+        let screen = Rectangle::new(Point::new(30.0, 12.0), Size::new(400.0, 200.0));
+        let dragged =
+            |x: f32, y: f32| snap(screen, light_at(screen, Point::new(230.0 + x, 112.0 + y)));
+        assert_eq!(dragged(7.0, -7.0), [0.5, 0.5]);
+        assert_eq!(dragged(-7.0, 50.0), [0.5, 0.75]);
+        assert_eq!(dragged(100.0, 7.0), [0.75, 0.5]);
+        assert_eq!(dragged(-10.0, 10.0), [0.475, 0.55]);
     }
 
     #[test]

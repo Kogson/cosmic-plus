@@ -14,7 +14,7 @@ glint on/off, preset, color (white or custom), brightness, length, reflection, l
 - COSMIC's code is GPL-3.0, so HolyGlint is too. Nothing gets published without asking the user.
 
 - The preview shows the current wallpaper (asked for by the user after seeing the app).
-- Center lines in the preview are an option, off by default, to help place the light. The app keeps this in its own settings, because the display program has no use for it.
+- Center lines in the preview are an option, off by default, to help place the light. While they are on, the light jumps onto a line that is closer than 8 pixels. The app keeps this in its own settings, because the display program has no use for it.
 
 **Not now:** installer and GitHub page (after the first real login and the user's OK), other desktops, animated light, per-window rules.
 
