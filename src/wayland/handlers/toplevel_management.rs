@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use cosmic_config::ConfigGet;
 use smithay::{
     backend::input::InputTime,
     desktop::{WindowSurfaceType, layer_map_for_output},
     input::{Seat, pointer::MotionEvent},
     output::Output,
     reexports::wayland_server::DisplayHandle,
-    utils::{Point, Rectangle, SERIAL_COUNTER, Size},
+    utils::{IsAlive, Logical, Point, Rectangle, SERIAL_COUNTER, Size},
     wayland::seat::WaylandFocus,
 };
 
@@ -283,16 +284,26 @@ impl ManagementWindow for CosmicSurface {
     }
 }
 
-pub fn minimize_rectangle(output: &Output, window: &CosmicSurface) -> Rectangle<i32, Local> {
+/// Where the bar shows the icon of this window. `open` are all windows in the order they were opened.
+pub fn minimize_rectangle(
+    output: &Output,
+    window: &CosmicSurface,
+    open: &[CosmicSurface],
+) -> Rectangle<i32, Local> {
     toplevel_rectangle_for(window)
         .find_map(|(surface, relative)| {
             let map = layer_map_for_output(output);
             let layer = map.layer_for_surface(&surface, WindowSurfaceType::ALL);
             layer.and_then(|s| map.layer_geometry(s)).map(|local| {
-                Rectangle::new(
+                let row = Rectangle::new(
                     Point::from((local.loc.x + relative.loc.x, local.loc.y + relative.loc.y)),
                     relative.size,
-                )
+                );
+                let pinned = cosmic_config::Config::new("com.system76.CosmicAppList", 1)
+                    .and_then(|config| config.get("favorites"))
+                    .unwrap_or_default();
+                let open = open.iter().filter(|w| w.alive()).map(|w| w.app_id());
+                own_icon(row, local, pinned, open, &window.app_id())
             })
         })
         .unwrap_or_else(|| {
@@ -308,4 +319,60 @@ pub fn minimize_rectangle(output: &Output, window: &CosmicSurface) -> Rectangle<
         .as_local()
 }
 
+/// The bar only tells where the whole row of app icons is. The pinned ones come first, then the other open apps.
+// shortcut: works the row out from the names of the apps, let the bar send the place of each icon once apps are
+// pinned under other names or the row gets too long for the bar
+fn own_icon(
+    row: Rectangle<i32, Logical>,
+    bar: Rectangle<i32, Logical>,
+    pinned: Vec<String>,
+    open: impl Iterator<Item = String>,
+    app: &str,
+) -> Rectangle<i32, Logical> {
+    // COSMIC's bar says that the row is as high as it is wide, so its middle would be below the screen.
+    let row = row.intersection(bar).unwrap_or(row);
+    let mut apps = pinned;
+    for name in open {
+        if !apps.iter().any(|a| a.eq_ignore_ascii_case(&name)) {
+            apps.push(name);
+        }
+    }
+    let Some(place) = apps.iter().position(|a| a.eq_ignore_ascii_case(app)) else {
+        return row;
+    };
+    let (place, count) = (place as i32, apps.len() as i32);
+    let mut icon = row;
+    if row.size.w > row.size.h {
+        icon.loc.x += row.size.w * place / count;
+        icon.size.w /= count;
+    } else {
+        icon.loc.y += row.size.h * place / count;
+        icon.size.h /= count;
+    }
+    icon
+}
+
 delegate_toplevel_management!(State);
+
+#[cfg(test)]
+mod test {
+    use super::{Point, Rectangle, Size, own_icon};
+
+    #[test]
+    fn windows_go_into_their_own_icon() {
+        // What COSMIC's bar really sends for six pinned apps and an open one.
+        let bar = Rectangle::new(Point::from((8, 728)), Size::from((1264, 72)));
+        let row = Rectangle::new(Point::from((364, 728)), Size::from((513, 513)));
+        let icon = |app: &str| {
+            let pinned = ["term", "files", "firefox", "discord", "spotify", "code"];
+            let pinned = pinned.map(String::from).to_vec();
+            let open = ["Firefox", "game", "game"].map(String::from);
+            let icon = own_icon(row, bar, pinned, open.into_iter(), app);
+            (icon.loc.x, icon.loc.y, icon.size.w, icon.size.h)
+        };
+        assert_eq!(icon("term"), (364, 728, 73, 72));
+        assert_eq!(icon("Firefox"), (510, 728, 73, 72));
+        assert_eq!(icon("game"), (803, 728, 73, 72));
+        assert_eq!(icon("unknown"), (364, 728, 513, 72));
+    }
+}

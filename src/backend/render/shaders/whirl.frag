@@ -49,7 +49,10 @@ vec2 before_the_pull(vec2 spot) {
     float fallen = 1.0 - now / before;
     // The stream winds on its way in, first to the side that is away from the edge of the screen.
     float side = pull.x * pull.y > 0.0 ? -1.0 : 1.0;
-    float wind = side * 1.8 * fallen * fallen * sin(5.5 * fallen + 3.5 * gone);
+    float wind = side * 4.0 * fallen * fallen * (1.0 - fallen) * sin(5.5 * fallen + 3.5 * gone);
+    // It ends straight above the hole, or it would slide along the bar and over the other icons.
+    // shortcut: or straight below it, a bar on the left or right would need the stream to end beside the hole
+    wind += fallen * fallen * fallen * atan(pull.x * sign(pull.y), abs(pull.y));
     float angle = atan(pull.x * spot.y - pull.y * spot.x, dot(pull, spot)) - wind;
     angle = mod(angle + PI, 2.0 * PI) - PI;
     // It gets narrow too, unless the window is all around the hole: that would tear it open.

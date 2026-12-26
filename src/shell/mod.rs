@@ -296,6 +296,8 @@ pub struct Shell {
     pub pending_windows: Vec<PendingWindow>,
     pub pending_layers: Vec<PendingLayer>,
     pub pending_activations: HashMap<ActivationKey, ActivationContext>,
+    /// In the order they were opened, like the bar shows them.
+    pub open_windows: Vec<CosmicSurface>,
     pub override_redirect_windows: Vec<X11Surface>,
     pub session_lock: Option<SessionLock>,
     pub seats: Seats,
@@ -1656,6 +1658,11 @@ impl Common {
         );
         self.popups.cleanup();
         self.toplevel_info_state.refresh(&self.workspace_state);
+        self.shell.write().open_windows = self
+            .toplevel_info_state
+            .registered_toplevels()
+            .cloned()
+            .collect();
         self.refresh_idle_inhibit();
         if let Some(mut a11y_keyboard_monitor) = self.dbus_state.a11y_keyboard_monitor() {
             a11y_keyboard_monitor.refresh();
@@ -1768,6 +1775,7 @@ impl Shell {
             pending_windows: Vec::new(),
             pending_layers: Vec::new(),
             pending_activations: HashMap::new(),
+            open_windows: Vec::new(),
             override_redirect_windows: Vec::new(),
             session_lock: None,
             previous_workspace_idx: None,
@@ -4601,7 +4609,7 @@ impl Shell {
                 .cloned();
             mapped.map(|m| (set, m))
         }) {
-            let to = minimize_rectangle(&set.output, &mapped.active_window());
+            let to = minimize_rectangle(&set.output, &mapped.active_window(), &self.open_windows);
             let whole = set.sticky_layer.element_geometry(&mapped).unwrap();
             set.sticky_layer
                 .whirl(mapped.clone(), whole, Some(to), false);
@@ -4627,7 +4635,7 @@ impl Shell {
                 })
             })
         {
-            let to = minimize_rectangle(workspace.output(), &window);
+            let to = minimize_rectangle(workspace.output(), &window, &self.open_windows);
             if let Some(minimized) = workspace.minimize(surface, to) {
                 workspace.minimized_windows.push(minimized);
             }
@@ -4653,7 +4661,7 @@ impl Shell {
                 unreachable!("None sticky window in WorkspaceSet minimized_windows");
             };
 
-            let from = minimize_rectangle(&set.output, &window.active_window());
+            let from = minimize_rectangle(&set.output, &window.active_window(), &self.open_windows);
             let previous_position =
                 previous.position_relative(set.output.geometry().size.as_logical());
             if window.is_stack() {
@@ -4675,7 +4683,11 @@ impl Shell {
             if window.mapped().is_some_and(|m| m.is_stack()) {
                 window.mapped().unwrap().set_active(surface);
             }
-            let from = minimize_rectangle(workspace.output(), &window.active_window());
+            let from = minimize_rectangle(
+                workspace.output(),
+                &window.active_window(),
+                &self.open_windows,
+            );
             if let Some((surface, restore, _)) = workspace.unminimize(window, from, seat) {
                 toplevel_leave_output(&surface, &workspace.output);
                 toplevel_leave_workspace(&surface, &workspace.handle);
