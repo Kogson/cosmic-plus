@@ -6,7 +6,10 @@
 mod preview;
 mod wallpaper;
 
-use std::{path::PathBuf, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use cosmic::{
     Application, ApplicationExt, Core, Element,
@@ -97,6 +100,13 @@ fn preset_of(glint: &GlintConfig) -> usize {
         .unwrap_or(PRESETS.len())
 }
 
+fn draws_glint(exe: &Path) -> bool {
+    // Linux adds the note when the program was updated while it runs
+    exe.file_name()
+        .is_some_and(|name| name == "cosmic-comp" || name == "cosmic-comp (deleted)")
+        && !exe.starts_with("/usr/bin")
+}
+
 /// Whether the desktop runs with HolyGlint's display program instead of the normal one.
 fn session_has_glint() -> bool {
     std::fs::read_dir("/proc")
@@ -104,10 +114,7 @@ fn session_has_glint() -> bool {
         .flatten()
         .flatten()
         .filter_map(|process| std::fs::read_link(process.path().join("exe")).ok())
-        .any(|exe| {
-            exe.file_name().is_some_and(|name| name == "cosmic-comp")
-                && !exe.starts_with("/usr/bin")
-        })
+        .any(|exe| draws_glint(&exe))
 }
 
 impl App {
@@ -399,6 +406,22 @@ impl Application for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_is_recognized_after_an_update() {
+        for (exe, glint) in [
+            ("/home/me/.local/share/holyglint/cosmic-comp", true),
+            (
+                "/home/me/.local/share/holyglint/cosmic-comp (deleted)",
+                true,
+            ),
+            ("/usr/bin/cosmic-comp", false),
+            ("/usr/bin/cosmic-comp (deleted)", false),
+            ("/home/me/.local/share/holyglint/holyglint", false),
+        ] {
+            assert_eq!(draws_glint(Path::new(exe)), glint, "{exe}");
+        }
+    }
 
     #[test]
     fn presets_are_recognized() {
