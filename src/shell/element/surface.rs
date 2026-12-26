@@ -1,7 +1,9 @@
 use crate::{
     backend::render::{
         element::AsGlowRenderer,
-        wayland::{SurfaceRenderElement, push_render_elements_from_surface_tree},
+        wayland::{
+            SurfaceRenderElement, glint::push_glint, push_render_elements_from_surface_tree,
+        },
     },
     shell::focus::target::PointerFocusTarget,
     wayland::handlers::{
@@ -906,6 +908,16 @@ impl CosmicSurface {
                     })
                     .unwrap_or([0; 4]);
 
+                    push_glint(
+                        renderer,
+                        popup.wl_surface(),
+                        geometry.to_i32_round(),
+                        radii,
+                        alpha,
+                        scale.x,
+                        false,
+                        push,
+                    );
                     push_render_elements_from_surface_tree(
                         renderer,
                         popup.wl_surface(),

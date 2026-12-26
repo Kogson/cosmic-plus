@@ -51,6 +51,7 @@ pub use cosmic_comp_config::EdidProduct;
 use cosmic_comp_config::{
     ActivationPolicy, AppearanceConfig, CosmicCompConfig, CursorHideConfig, DecorationPreference,
     KeyboardConfig, TileBehavior, XkbConfig, XwaylandDescaling, XwaylandEavesdropping, ZoomConfig,
+    glint::GlintConfig,
     input::{DeviceState as InputDeviceState, InputConfig, TouchpadOverride},
     output::comp::{
         OutputConfig, OutputInfo, OutputState, OutputsConfig, TransformDef, load_outputs,
@@ -191,6 +192,8 @@ impl Config {
                 }
                 c
             });
+
+        *crate::backend::render::GLINT.write() = cosmic_comp_config.glint.clamped();
 
         // `cursor_hide_timeout` was replaced by the grouped `cursor_hide` key.
         // Seed the new key once so configs hand-edited before the rename keep
@@ -1012,6 +1015,16 @@ fn config_changed(config: cosmic_config::Config, keys: Vec<String>, state: &mut 
                 if new != state.common.config.cosmic_conf.appearance_settings {
                     state.common.config.cosmic_conf.appearance_settings = new;
                     state.common.update_config();
+                    for output in state.common.shell.read().outputs() {
+                        state.backend.schedule_render(output);
+                    }
+                }
+            }
+            "glint" => {
+                let new = get_config::<GlintConfig>(&config, "glint");
+                if new != state.common.config.cosmic_conf.glint {
+                    state.common.config.cosmic_conf.glint = new;
+                    *crate::backend::render::GLINT.write() = new.clamped();
                     for output in state.common.shell.read().outputs() {
                         state.backend.schedule_render(output);
                     }

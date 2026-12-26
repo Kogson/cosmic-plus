@@ -7,7 +7,7 @@ version = "1.0.0"
 rust-version = "1.95"
 
 [workspace]
-members = ["cosmic-comp-config", "cosmic-comp-ipc"]
+members = ["cosmic-comp-config", "cosmic-comp-ipc", "holyglint"]
 
 [dependencies]
 anyhow = { version = "1.0.102", features = ["backtrace"] }

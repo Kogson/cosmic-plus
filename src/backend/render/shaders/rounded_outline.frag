@@ -10,6 +10,12 @@ uniform vec3 color;
 uniform float thickness;
 uniform vec4 radius;
 uniform float scale;
+uniform float base;
+uniform vec2 spot;
+uniform float reach;
+uniform vec3 glint_color;
+uniform float brightness;
+uniform float reflection;
 
 float rounding_alpha(vec2 coords, vec2 size, vec4 radius) {
     vec2 center;
@@ -36,6 +42,15 @@ float rounding_alpha(vec2 coords, vec2 size, vec4 radius) {
     return 1.0 - smoothstep(r - half_px, r + half_px, dist);
 }
 
+float glow(vec2 coords, vec2 middle) {
+    return 1.0 - smoothstep(0.1, 1.0, distance(coords, middle) / reach);
+}
+
+// Bright where the outline faces the light, with a fainter reflection opposite.
+float glint(vec2 coords) {
+    return brightness * max(glow(coords, spot), reflection * glow(coords, size - spot));
+}
+
 void main() {
     vec2 location = v_coords * size;
 
@@ -53,7 +68,12 @@ void main() {
         }
     }
 
-    vec4 mix_color = mix(vec4(0.0, 0.0, 0.0, 0.0), vec4(color, alpha), outer_alpha * inner_alpha);
+    // colors are premultiplied
+    vec4 line_color = vec4(color, alpha) * base;
+    float line_alpha = outer_alpha * inner_alpha;
+    if (thickness > 0.0 && line_alpha > 0.0 && brightness > 0.0)
+        line_color = mix(line_color, vec4(glint_color, 1.0) * alpha, glint(v_coords * size));
+    vec4 mix_color = line_color * line_alpha;
 
     #if defined(DEBUG_FLAGS)
     if (tint == 1.0)

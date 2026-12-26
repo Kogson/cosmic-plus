@@ -2,10 +2,10 @@
 
 use std::{
     borrow::Borrow,
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashMap,
     ops::ControlFlow,
-    sync::{Arc, Weak},
+    sync::{Arc, LazyLock, Weak},
     time::Instant,
 };
 
@@ -21,6 +21,7 @@ use crate::{
                 SurfaceRenderElement,
                 blur_effect::BlurShaders,
                 clipped_surface::{CLIPPING_SHADER, ClippingShader},
+                glint::{is_bar, push_glint, slid_outline},
                 push_render_elements_from_surface_tree,
             },
         },
@@ -49,6 +50,7 @@ use crate::{
 };
 
 use cosmic::Theme;
+use cosmic_comp_config::glint::GlintConfig;
 use smithay::{
     backend::{
         allocator::Fourcc,
@@ -131,6 +133,44 @@ pub static POSTPROCESS_SHADER: &str = include_str!("./shaders/offscreen.frag");
 pub static GROUP_COLOR: [f32; 3] = [0.788, 0.788, 0.788];
 pub static ACTIVE_GROUP_COLOR: [f32; 3] = [0.58, 0.922, 0.922];
 
+/// Current glint settings, already limited to their valid range
+pub static GLINT: LazyLock<parking_lot::RwLock<GlintConfig>> = LazyLock::new(Default::default);
+
+thread_local! {
+    /// Glint settings and the light's position for the output being drawn
+    static FRAME_GLINT: Cell<(GlintConfig, [f32; 2])> = Cell::default();
+}
+
+/// What the outline shader needs to draw the glint. The default draws none.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Glint {
+    spot: [f32; 2],
+    reach: f32,
+    color: [f32; 3],
+    brightness: f32,
+    reflection: f32,
+}
+
+impl Glint {
+    fn on(geo: Rectangle<i32, Local>) -> Self {
+        let (config, light) = FRAME_GLINT.get();
+        if !config.enabled {
+            return Self::default();
+        }
+        let (spot, reach) = config.spot(
+            [geo.size.w as f32, geo.size.h as f32],
+            [light[0] - geo.loc.x as f32, light[1] - geo.loc.y as f32],
+        );
+        Self {
+            spot,
+            reach,
+            color: config.color,
+            brightness: config.brightness,
+            reflection: config.reflection,
+        }
+    }
+}
+
 pub struct IndicatorShader(pub GlesPixelProgram);
 
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
@@ -191,6 +231,8 @@ struct IndicatorSettings {
     alpha: f32,
     color: [f32; 3],
     scale: f64,
+    base: f32,
+    glint: Glint,
 }
 type IndicatorCache = RefCell<HashMap<Key, (IndicatorSettings, PixelShaderElement)>>;
 
@@ -242,12 +284,59 @@ impl IndicatorShader {
         scale: f64,
         color: [f32; 3],
     ) -> PixelShaderElement {
+        Self::build(
+            renderer,
+            key,
+            geo,
+            thickness,
+            outer_radius,
+            alpha,
+            scale,
+            color,
+            1.0,
+            FRAME_GLINT.get().0.windows,
+        )
+    }
+
+    /// Only the glint, for surfaces that draw their outline themselves
+    pub fn glint<R: AsGlowRenderer>(
+        renderer: &R,
+        key: impl Into<Key>,
+        geo: Rectangle<i32, Local>,
+        radius: [u8; 4],
+        alpha: f32,
+        scale: f64,
+    ) -> PixelShaderElement {
+        Self::build(
+            renderer, key, geo, 1, radius, alpha, scale, [0.0; 3], 0.0, true,
+        )
+    }
+
+    fn build<R: AsGlowRenderer>(
+        renderer: &R,
+        key: impl Into<Key>,
+        geo: Rectangle<i32, Local>,
+        thickness: u8,
+        outer_radius: [u8; 4],
+        alpha: f32,
+        scale: f64,
+        color: [f32; 3],
+        base: f32,
+        shiny: bool,
+    ) -> PixelShaderElement {
+        let glint = if shiny {
+            Glint::on(geo)
+        } else {
+            Glint::default()
+        };
         let settings = IndicatorSettings {
             thickness,
             outer_radius,
             alpha,
             scale,
             color,
+            base,
+            glint,
         };
 
         let user_data = Borrow::<GlesRenderer>::borrow(renderer.glow_renderer())
@@ -292,6 +381,12 @@ impl IndicatorShader {
                         ],
                     ),
                     Uniform::new("scale", scale as f32),
+                    Uniform::new("base", base),
+                    Uniform::new("spot", glint.spot),
+                    Uniform::new("reach", glint.reach),
+                    Uniform::new("glint_color", glint.color),
+                    Uniform::new("brightness", glint.brightness),
+                    Uniform::new("reflection", glint.reflection),
                 ],
                 Kind::Unspecified,
             );
@@ -406,6 +501,12 @@ pub fn init_shaders(renderer: &mut GlesRenderer) -> Result<(), GlesError> {
             UniformName::new("thickness", UniformType::_1f),
             UniformName::new("scale", UniformType::_1f),
             UniformName::new("radius", UniformType::_4f),
+            UniformName::new("base", UniformType::_1f),
+            UniformName::new("spot", UniformType::_2f),
+            UniformName::new("reach", UniformType::_1f),
+            UniformName::new("glint_color", UniformType::_3f),
+            UniformName::new("brightness", UniformType::_1f),
+            UniformName::new("reflection", UniformType::_1f),
         ],
     )?;
     let rectangle_shader = renderer.compile_custom_pixel_shader(
@@ -743,6 +844,15 @@ where
     let theme = shell_ref.theme().clone();
     let blur_strength = (theme.cosmic().frosted as u8 + 1) as usize;
     let scale = output.current_scale().fractional_scale();
+    let glint = *GLINT.read();
+    let output_size = output.geometry().size;
+    FRAME_GLINT.set((
+        glint,
+        [
+            glint.light[0] * output_size.w as f32,
+            glint.light[1] * output_size.h as f32,
+        ],
+    ));
     // we don't want to hold a shell lock across `cursor_elements`,
     // that is prone to deadlock with the main-thread on some grabs.
     std::mem::drop(shell_ref);
@@ -864,6 +974,21 @@ where
                     .map(|id| id.namespace_for_workspace(workspace_idx))
                     .unwrap_or(workspace_idx);
 
+                push_glint(
+                    renderer,
+                    popup.wl_surface(),
+                    geometry.to_local(output).as_logical(),
+                    radii,
+                    1.0,
+                    scale,
+                    false,
+                    &mut |elem| {
+                        elements.extend(
+                            crop_to_output(NamespacedElement::new(elem, namespace).into())
+                                .map(Into::into),
+                        )
+                    },
+                );
                 push_render_elements_from_surface_tree(
                     renderer,
                     popup.wl_surface(),
@@ -912,6 +1037,23 @@ where
                     .map(|id| id.namespace_for_workspace(workspace_idx))
                     .unwrap_or(workspace_idx);
 
+                if let Some(outline) = slid_outline(&layer, geometry, padded) {
+                    push_glint(
+                        renderer,
+                        layer.wl_surface(),
+                        outline,
+                        radii,
+                        1.0,
+                        scale,
+                        is_bar(&layer),
+                        &mut |elem| {
+                            elements.extend(
+                                crop_to_output(NamespacedElement::new(elem, namespace).into())
+                                    .map(Into::into),
+                            )
+                        },
+                    );
+                }
                 push_render_elements_from_surface_tree(
                     renderer,
                     layer.wl_surface(),

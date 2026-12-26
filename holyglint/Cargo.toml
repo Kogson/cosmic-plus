@@ -1,0 +1,21 @@
+[package]
+name = "holyglint"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+
+[dependencies]
+cosmic-comp-config = { path = "../cosmic-comp-config" }
+libcosmic = { git = "https://github.com/pop-os/libcosmic", default-features = false, features = [
+    "wayland",
+    "tokio",
+    "a11y",
+] }
+image = { version = "0.25.10", default-features = false, features = [
+    "jpeg",
+    "png",
+    "webp",
+] }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["rt", "time"] }
+
