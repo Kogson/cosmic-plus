@@ -99,7 +99,8 @@ for step, (name, ask) in enumerate((("drag", "Drag me around by my title bar.\nF
         same = size(box) == size(last) if name == "drag" else size(box) != size(last)
         if box != last and same:
             moved += min(now - seen, .25)
-            whole = box[0] > 6 and box[1] > fit[1] + 6 and box[2] < W - 6 and box[3] < H - 6
+            # shortcut: 70 px at the top and bottom are left out because a bar covers the window there, read the bar's size once one is taller
+            whole = box[0] > 6 and box[1] > fit[1] + 70 and box[2] < W - 6 and box[3] < H - 70
             if whole: errors.append(off((box[0] - fit[2], box[1] - fit[1], box[2] + fit[2], box[3] + fit[2])))
         last, seen = box, now
     result[name] = errors
