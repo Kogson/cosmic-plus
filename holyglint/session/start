@@ -1,0 +1,5 @@
+#!/bin/sh
+# COSMIC's own start script, with only the display program swapped.
+B=$(dirname "$(realpath "$0")")
+sed "s|^\( *exec .*cosmic-session\)\$|\1 $B/comp|" /usr/bin/start-cosmic > "$B/start-cosmic" && chmod +x "$B/start-cosmic" || exec /usr/bin/start-cosmic
+exec "$B/start-cosmic"

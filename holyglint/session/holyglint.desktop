@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=COSMIC HolyGlint
+Comment=COSMIC with light that glints on its outlines
+Exec=@DIR@/start
+Type=Application
+DesktopNames=COSMIC

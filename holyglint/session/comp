@@ -1,0 +1,12 @@
+#!/bin/sh
+# Starts the shiny display program, or normal COSMIC when that is the safer choice.
+B=$(dirname "$(realpath "$0")")
+# It started moments ago, so it crashed.
+crashed=$(find "$B/last-start" -newermt '-30 seconds' 2>/dev/null)
+# COSMIC was updated, so this build no longer matches the rest of the desktop.
+[ "$(dpkg-query -W -f '${Version}' cosmic-comp)" = "$(cat "$B/built-for")" ] || outdated=yes
+touch "$B/last-start"
+if [ -z "$crashed$outdated" ] && "$B/cosmic-comp" --version >/dev/null 2>&1; then
+    exec "$B/cosmic-comp" "$@"
+fi
+exec "${NORMAL:-/usr/bin/cosmic-comp}" "$@"
