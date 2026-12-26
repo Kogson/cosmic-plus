@@ -21,16 +21,23 @@ const SCREEN: Size = Size::new(1600.0, 900.0);
 const MARGIN: f32 = 12.0;
 
 // shortcut: only the mouse can move the light, add two sliders before publishing the app for everyone
-pub fn view(glint: GlintConfig, wallpaper: Option<Handle>) -> Element<'static, Message> {
+pub fn view(
+    glint: GlintConfig,
+    center_lines: bool,
+    wallpaper: Option<Handle>,
+) -> Element<'static, Message> {
     let height = Length::Fixed(260.0);
     // Canvases draw pictures on top of everything else, so the wallpaper needs its own one below.
     cosmic::iced::widget::stack![
         Canvas::new(Backdrop(wallpaper))
             .width(Length::Fill)
             .height(height),
-        Canvas::new(Preview(glint))
-            .width(Length::Fill)
-            .height(height),
+        Canvas::new(Preview {
+            glint,
+            center_lines
+        })
+        .width(Length::Fill)
+        .height(height),
     ]
     .into()
 }
@@ -62,7 +69,10 @@ impl canvas::Program<Message, Theme, Renderer> for Backdrop {
     }
 }
 
-struct Preview(GlintConfig);
+struct Preview {
+    glint: GlintConfig,
+    center_lines: bool,
+}
 
 /// The pretend screen inside the widget: as large as fits, in the middle, on whole pixels
 fn screen(widget: Rectangle) -> Rectangle {
@@ -157,7 +167,13 @@ impl canvas::Program<Message, Theme, Renderer> for Preview {
         let position = cursor.position().filter(|_| *dragging)?;
         let inside = Point::new(position.x - bounds.x, position.y - bounds.y);
         let light = light_at(screen(bounds), inside);
-        Some(Action::publish(Message::Set(GlintConfig { light, ..self.0 })).and_capture())
+        Some(
+            Action::publish(Message::Set(GlintConfig {
+                light,
+                ..self.glint
+            }))
+            .and_capture(),
+        )
     }
 
     fn draw(
@@ -168,11 +184,13 @@ impl canvas::Program<Message, Theme, Renderer> for Preview {
         bounds: Rectangle,
         _: mouse::Cursor,
     ) -> Vec<Geometry> {
-        let glint = self.0;
+        let glint = self.glint;
         let cosmic = theme.cosmic();
         // the active window's outline, chosen like cosmic-comp does
         let line = Color::from(cosmic.window_hint.map_or(cosmic.accent_color(), Into::into));
         let mut frame = Frame::new(renderer, bounds.size());
+        // Repaints all of the preview: iced takes straight lines for 0 pixels wide and leaves old ones behind.
+        frame.fill_rectangle(Point::ORIGIN, bounds.size(), Color::TRANSPARENT);
         let area = screen(bounds);
         let scale = area.width / SCREEN.width;
 
@@ -237,6 +255,27 @@ impl canvas::Program<Message, Theme, Renderer> for Preview {
                         .with_width(2.0)
                         .with_line_cap(LineCap::Square),
                 );
+            }
+        }
+
+        if self.center_lines {
+            // in the middle of a pixel, so the thin line is sharp
+            let middle = Point::new(
+                area.x + (area.width / 2.0).floor() + 0.5,
+                area.y + (area.height / 2.0).floor() + 0.5,
+            );
+            let (right, bottom) = (area.x + area.width, area.y + area.height);
+            // dark below light, to be seen on any wallpaper
+            for (width, color) in [(3.0, Color::BLACK), (1.0, Color::WHITE)] {
+                let stroke = Stroke::default()
+                    .with_color(Color { a: 0.6, ..color })
+                    .with_width(width);
+                for (from, to) in [
+                    (Point::new(middle.x, area.y), Point::new(middle.x, bottom)),
+                    (Point::new(area.x, middle.y), Point::new(right, middle.y)),
+                ] {
+                    frame.stroke(&Path::line(from, to), stroke);
+                }
             }
         }
 

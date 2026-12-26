@@ -42,6 +42,7 @@ fn main() -> cosmic::iced::Result {
 #[derive(Debug, Clone)]
 enum Message {
     Set(GlintConfig),
+    CenterLines(bool),
     White,
     ShowPicker(bool),
     Picker(ColorPickerUpdate),
@@ -55,12 +56,21 @@ struct App {
     /// `None` when the settings folder can't be used
     config: Option<cosmic_config::Config>,
     glint: GlintConfig,
+    /// Lines through the middle of the preview
+    center_lines: bool,
     picker: ColorPickerModel,
     show_picker: bool,
     save_pending: bool,
     problem: Option<String>,
     wallpaper_path: Option<PathBuf>,
     wallpaper: Option<Handle>,
+}
+
+const CENTER_LINES: &str = "center_lines";
+
+/// Settings only the app needs, away from the ones the display program reads
+fn own_config() -> Result<cosmic_config::Config, cosmic_config::Error> {
+    cosmic_config::Config::new(App::APP_ID, 1)
 }
 
 fn picker(color: [f32; 3]) -> ColorPickerModel {
@@ -171,6 +181,9 @@ impl Application for App {
             core,
             config,
             glint,
+            center_lines: own_config()
+                .and_then(|config| config.get(CENTER_LINES))
+                .unwrap_or(false),
             picker: picker(glint.color),
             show_picker: false,
             save_pending: false,
@@ -195,6 +208,13 @@ impl Application for App {
                     self.show_picker = false;
                 }
                 self.change(glint)
+            }
+            Message::CenterLines(on) => {
+                self.center_lines = on;
+                if let Err(err) = own_config().and_then(|config| config.set(CENTER_LINES, on)) {
+                    self.problem = Some(format!("Your changes could not be saved: {err}"));
+                }
+                Task::none()
             }
             Message::White => {
                 self.picker = picker(WHITE);
@@ -341,7 +361,15 @@ impl Application for App {
 
         let light = settings::section()
             .title("Light")
-            .add(preview::view(glint, self.wallpaper.clone()));
+            .add(preview::view(
+                glint,
+                self.center_lines,
+                self.wallpaper.clone(),
+            ))
+            .add(
+                settings::item::builder("Center lines")
+                    .toggler(self.center_lines, Message::CenterLines),
+            );
 
         let places = settings::section()
             .title("Show on")
