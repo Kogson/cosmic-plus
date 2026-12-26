@@ -23,8 +23,8 @@ mkdir -p "$DEST" "$DATA/applications"
 install -m755 "$built/cosmic-comp" "$built/holyglint" holyglint/session/start holyglint/session/comp "$DEST/"
 echo "$installed" > "$DEST/built-for"
 sed "s|@DIR@|$DEST|" holyglint/session/holyglint.desktop > "$DEST/holyglint.desktop"
-sed "s|@DIR@|$DEST|" holyglint/data/local.holyglint.HolyGlint.desktop > "$DATA/applications/local.holyglint.HolyGlint.desktop"
-install -Dm644 -t "$DATA/icons/hicolor/scalable/apps" holyglint/data/local.holyglint.HolyGlint.svg
+sed "s|@DIR@|$DEST|" holyglint/data/io.github.kogson.HolyGlint.desktop > "$DATA/applications/io.github.kogson.HolyGlint.desktop"
+install -Dm644 -t "$DATA/icons/hicolor/scalable/apps" holyglint/data/io.github.kogson.HolyGlint.svg
 
 echo
 echo "HolyGlint is ready. Add it to the login screen with:"

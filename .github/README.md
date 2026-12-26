@@ -1,48 +1,124 @@
 # HolyGlint
 
-A light that glints on the outlines of your COSMIC desktop. Windows, the bar and popups all face the same light, so the glint slides along their edges while you move them.
+A light that glints on the outlines of your [COSMIC](https://system76.com/cosmic) desktop. Windows, the bar and popups all face the same light, so the glint slides along their edges when you move a window or the light.
 
-![HolyGlint](../holyglint/docs/screenshot.png)
+![The light moves around the screen and the glint on every outline follows it](../holyglint/docs/glint.gif)
 
-The HolyGlint app changes it live, without logging out:
+You change it in the HolyGlint app, and the desktop follows right away:
 
-- presets, or your own color
-- brightness, length, and the reflection on the opposite side
-- where the light is: drag the dot on a small copy of your desktop
-- windows, bar and popups separately on or off
+- **Look:** four presets, or your own color, brightness and length
+- **Reflection:** a second, weaker glint on the opposite side
+- **Light:** drag it to any place on a small copy of your desktop, with center lines it can snap to
+- **Where:** windows, the bar and popups, each on or off
 
-**Early version.** It has been tested on one PC so far (Pop!_OS 24.04, Nvidia).
+> [!NOTE]
+> This is an early version. So far it has been tested on one PC (Pop!_OS 24.04, Nvidia).
 
-## How it works
+## Before you install
 
-COSMIC has no plugins for this, so HolyGlint is a copy of [cosmic-comp](https://github.com/pop-os/cosmic-comp), COSMIC's display program, with the glint added, plus a settings app. It installs next to normal COSMIC as its own choice on the login screen. It starts normal COSMIC instead when it crashed moments ago or when COSMIC was updated and this build no longer matches.
+COSMIC has no plugins for something like this. HolyGlint is therefore its own build of [cosmic-comp](https://github.com/pop-os/cosmic-comp), the program that draws the COSMIC desktop, with the glint added. It does not replace your normal COSMIC: it sits next to it as a second choice on the login screen.
+
+You need Pop!_OS 24.04 with the same cosmic-comp version that HolyGlint is based on. To check yours:
+
+```sh
+dpkg-query -W cosmic-comp
+```
+
+The part after the last `~` has to match [`holyglint/based-on`](../holyglint/based-on). The installer checks this too, and stops if they differ.
 
 ## Install
 
-For Pop!_OS 24.04. You need [Rust](https://rustup.rs) and these packages:
+1. Install [Rust](https://rustup.rs) and the packages needed for building:
+
+   ```sh
+   sudo apt install git build-essential pkg-config libudev-dev libgbm-dev libxkbcommon-dev libegl1-mesa-dev libwayland-dev libinput-dev libdbus-1-dev libsystemd-dev libseat-dev libdisplay-info-dev libpixman-1-dev
+   ```
+
+2. Download and build HolyGlint. The first build takes a while. Everything goes into your home folder.
+
+   ```sh
+   git clone --depth 1 https://github.com/Kogson/holyglint
+   cd holyglint
+   ./holyglint/install.sh
+   ```
+
+3. Add it to the login screen. The installer prints this command for you:
+
+   ```sh
+   sudo cp ~/.local/share/holyglint/holyglint.desktop /usr/share/wayland-sessions/
+   ```
+
+4. Log out, pick **COSMIC HolyGlint** on the login screen and log in.
+
+## Use
+
+Open **HolyGlint** from the app library. Changes show up immediately and are saved.
+
+![The HolyGlint app with center lines switched on](../holyglint/docs/screenshot.png)
+
+To place the light, drag the white dot in the preview. **Center lines**, below the preview, shows the middle of the screen. While it is on, the dot snaps to a line when you get close.
+
+To go back to normal COSMIC, log out and pick **COSMIC** on the login screen.
+
+## After a COSMIC update
+
+When cosmic-comp is updated, your HolyGlint build no longer matches the rest of the desktop. The HolyGlint login then starts normal COSMIC, so you can always log in, just without the glint. To get it back, update HolyGlint in the folder you downloaded:
 
 ```sh
-sudo apt install git build-essential pkg-config libudev-dev libgbm-dev libxkbcommon-dev libegl1-mesa-dev libwayland-dev libinput-dev libdbus-1-dev libsystemd-dev libseat-dev libdisplay-info-dev libpixman-1-dev
+git pull
 ./holyglint/install.sh
 ```
 
-The script builds everything, installs it in your home folder and prints the one command that adds the login entry.
+If the installer says the versions differ, HolyGlint has not been updated for the new COSMIC yet.
+
+## If something goes wrong
+
+- **No glint, and the app says "This is normal COSMIC":** either you picked COSMIC on the login screen, or COSMIC was updated (see above).
+- **No glint, and no message in the app:** check that **Glint** and the switches under **Show on** are on.
+- **The desktop crashes right after login:** log in again right away. If the last start was less than 30 seconds ago, HolyGlint starts normal COSMIC instead. Or pick **COSMIC** on the login screen.
+
+Please report problems [here](https://github.com/Kogson/holyglint/issues), not to System76, even if they look like a COSMIC bug. Include your graphics card, the output of `dpkg-query -W cosmic-comp`, and the messages from `journalctl -b _COMM=cosmic-comp`. Read through them first, because they can contain window titles or file names.
+
+## Known limits
+
+- Only for COSMIC on Pop!_OS 24.04. The installer relies on its packages.
+- The light can only be moved with the mouse.
+- Popups only get a glint if they tell COSMIC about their rounded corners.
 
 ## Remove
 
+Log in to normal COSMIC first, then:
+
 ```sh
 sudo rm /usr/share/wayland-sessions/holyglint.desktop
-rm -r ~/.local/share/holyglint ~/.local/share/applications/local.holyglint.HolyGlint.desktop ~/.local/share/icons/hicolor/scalable/apps/local.holyglint.HolyGlint.svg
-rm -f ~/.config/cosmic/com.system76.CosmicComp/v1/glint
+rm -r ~/.local/share/holyglint
+rm ~/.local/share/applications/io.github.kogson.HolyGlint.desktop
+rm ~/.local/share/icons/hicolor/scalable/apps/io.github.kogson.HolyGlint.svg
+rm -rf ~/.config/cosmic/io.github.kogson.HolyGlint ~/.config/cosmic/com.system76.CosmicComp/v1/glint
 ```
 
-## What is where
+## For developers
 
-- `holyglint/`: the app, the login entry, the installer and the tests
-- `cosmic-comp-config/src/glint.rs`: the settings and the math both programs share
-- `src/backend/render/wayland/glint.rs`, `src/backend/render/shaders/rounded_outline.frag`: drawing the glint
-- everything else is cosmic-comp, at the commit named in `holyglint/based-on`
+| Where | What |
+|---|---|
+| `holyglint/src/` | the app |
+| `holyglint/session/` | the login entry, and the fallback to normal COSMIC |
+| `holyglint/test/` | [tests](../holyglint/test/README.md) that run in a sealed window |
+| `holyglint/docs/design.md` | what was decided, and why |
+| `cosmic-comp-config/src/glint.rs` | the settings, and the math the app and the desktop share |
+| `src/backend/render/wayland/glint.rs`, `src/backend/render/shaders/rounded_outline.frag` | drawing the glint |
+
+Everything else is cosmic-comp at the commit named in `holyglint/based-on`, and [its own README](../README.md) covers it. The app writes its settings to the key `glint` next to COSMIC's own display settings, and the desktop watches that key.
+
+Run the unit tests with:
+
+```sh
+cargo test -p holyglint
+cargo test -p cosmic-comp-config
+```
 
 ## License
 
-GPL-3.0-only, like cosmic-comp, which is made by System76 and its contributors. HolyGlint is not affiliated with System76.
+[GPL-3.0-only](../LICENSE), like cosmic-comp, which is made by System76 and its contributors. HolyGlint is not affiliated with System76.
+
+The wallpaper in the pictures is by System76, from [cosmic-wallpapers](https://github.com/pop-os/cosmic-wallpapers), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

@@ -151,7 +151,7 @@ impl Application for App {
     type Executor = cosmic::executor::Default;
     type Flags = ();
     type Message = Message;
-    const APP_ID: &'static str = "local.holyglint.HolyGlint";
+    const APP_ID: &'static str = "io.github.kogson.HolyGlint";
 
     fn core(&self) -> &Core {
         &self.core
