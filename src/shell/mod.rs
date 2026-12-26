@@ -4603,9 +4603,9 @@ impl Shell {
         }) {
             let to = minimize_rectangle(&set.output, &mapped.active_window());
             let whole = set.sticky_layer.element_geometry(&mapped).unwrap();
-            let geo = set.sticky_layer.unmap(&mapped, None).unwrap();
             set.sticky_layer
                 .whirl(mapped.clone(), whole, Some(to), false);
+            let geo = set.sticky_layer.unmap(&mapped, None).unwrap();
             set.minimized_windows.push(MinimizedWindow::Floating {
                 window: mapped.clone(),
                 previous: FloatingRestoreData {

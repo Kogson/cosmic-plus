@@ -1101,7 +1101,10 @@ impl Workspace {
             .mapped()
             .find(|m| m.windows().any(|(ref s, _)| s == surface))
             .cloned()?;
-        let whole = self.element_geometry(&mapped);
+        if let Some(whole) = self.element_geometry(&mapped) {
+            self.floating_layer
+                .whirl(mapped.clone(), whole, Some(to), false);
+        }
         let was_maximized = if let Some(MaximizedState {
             original_geometry,
             original_layer,
@@ -1132,10 +1135,6 @@ impl Workspace {
 
         let was_snapped = *mapped.floating_tiled.lock().unwrap();
         if let Some(geometry) = self.floating_layer.unmap(&mapped, None) {
-            if let Some(whole) = whole {
-                self.floating_layer
-                    .whirl(mapped.clone(), whole, Some(to), false);
-            }
             return Some(MinimizedWindow::Floating {
                 window: mapped,
                 previous: FloatingRestoreData {
@@ -1151,10 +1150,6 @@ impl Workspace {
             .tiling_layer
             .unmap(&mapped, was_maximized.is_none().then_some(to))
         {
-            if let Some(whole) = whole {
-                self.floating_layer
-                    .whirl(mapped.clone(), whole, Some(to), false);
-            }
             return Some(MinimizedWindow::Tiling {
                 window: mapped,
                 previous: TilingRestoreData {

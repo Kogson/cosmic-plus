@@ -58,6 +58,7 @@ pub use self::grabs::*;
 
 pub const ANIMATION_DURATION: Duration = Duration::from_millis(200);
 pub const MINIMIZE_ANIMATION_DURATION: Duration = Duration::from_millis(320);
+const PULL_ANIMATION_DURATION: Duration = Duration::from_millis(450);
 const OPEN_ANIMATION_DURATION: Duration = Duration::from_millis(200);
 const OPEN_ANIMATION_SIZE: f32 = 0.92;
 const SHAKE_ANIMATION_DURATION: Duration = Duration::from_millis(320);
@@ -90,11 +91,12 @@ enum Animation {
         start: Instant,
         geometry: Rectangle<i32, Local>,
     },
-    /// Swallowed by a whirlpool, or coming back out of it. The window may already be gone from the space.
+    /// Pulled into `hole`, or swallowed by a whirlpool in its own middle, or coming back out of there.
+    /// The window may already be gone from the space.
     Whirl {
         start: Instant,
         whole: Rectangle<i32, Local>,
-        hole: Rectangle<i32, Local>,
+        hole: Option<Rectangle<i32, Local>>,
         back: bool,
         picture: Picture,
     },
@@ -116,6 +118,7 @@ impl Animation {
     fn duration(&self) -> Duration {
         match self {
             Animation::Tiled { .. } => ANIMATION_DURATION,
+            Animation::Whirl { hole: Some(_), .. } => PULL_ANIMATION_DURATION,
             Animation::Minimize { .. } | Animation::Whirl { .. } => MINIMIZE_ANIMATION_DURATION,
             Animation::Open { .. } => OPEN_ANIMATION_DURATION,
             Animation::Shake { .. } => SHAKE_ANIMATION_DURATION,
@@ -718,6 +721,7 @@ impl FloatingLayout {
     }
 
     /// Lets the window vanish into `hole`, or into its own middle, or come `back` out of there.
+    /// Call this before a window is unmapped, or it can't turn around on its way.
     pub fn whirl(
         &mut self,
         window: CosmicMapped,
@@ -725,8 +729,6 @@ impl FloatingLayout {
         hole: Option<Rectangle<i32, Local>>,
         back: bool,
     ) {
-        let middle = whole.loc + whole.size.to_point().downscale(2);
-        let hole = hole.unwrap_or(Rectangle::new(middle, Size::default()));
         // On its way in the other direction: turn around right where it is.
         let done = match self.animations.get(&window) {
             Some(anim @ Animation::Whirl { back: was_back, .. }) if *was_back != back => {
@@ -734,14 +736,23 @@ impl FloatingLayout {
             }
             _ => 0.0,
         };
+        let picture = if back {
+            Picture::default()
+        } else {
+            Picture::of(&window)
+        };
+        let duration = match hole {
+            Some(_) => PULL_ANIMATION_DURATION,
+            None => MINIMIZE_ANIMATION_DURATION,
+        };
         self.animations.insert(
             window,
             Animation::Whirl {
-                start: Instant::now() - MINIMIZE_ANIMATION_DURATION.mul_f32(done),
+                start: Instant::now() - duration.mul_f32(done),
                 whole,
                 hole,
                 back,
-                picture: Picture::default(),
+                picture,
             },
         );
     }
@@ -766,7 +777,13 @@ impl FloatingLayout {
         to: Option<Rectangle<i32, Local>>,
     ) -> Option<Rectangle<i32, Local>> {
         let mut mapped_geometry = self.space.element_geometry(window).map(RectExt::as_local)?;
-        let _ = self.animations.remove(window);
+        // A window that is on its way out goes on without its place in here.
+        if !matches!(
+            self.animations.get(window),
+            Some(Animation::Whirl { back: false, .. })
+        ) {
+            self.animations.remove(window);
+        }
 
         if let Some(to) = to {
             self.animations.insert(
@@ -1656,7 +1673,11 @@ impl FloatingLayout {
                 ..
             }) = self.animations.get(elem)
             {
-                let progress = self.animations[elem].eased_progress();
+                let anim = &self.animations[elem];
+                let progress = match hole {
+                    Some(_) => anim.progress(), // The pull itself starts slowly.
+                    None => anim.eased_progress(),
+                };
                 let gone = if *back { 1.0 - progress } else { progress };
                 push_whirl(
                     renderer, output, elem, picture, *whole, *hole, gone, *back, alpha, push,

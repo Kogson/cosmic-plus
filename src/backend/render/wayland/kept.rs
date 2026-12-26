@@ -102,7 +102,7 @@ impl Piece {
 #[derive(Debug, Default)]
 pub struct LastLook(Mutex<Look>);
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct Look {
     closed: bool,
     geometry: Rectangle<i32, Logical>,
@@ -112,7 +112,7 @@ struct Look {
 }
 
 /// Each renderer has its own.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct LastPicture {
     context: ContextId<GlesTexture>,
     pieces: Vec<Piece>,
@@ -172,6 +172,17 @@ impl LastLook {
                 last.pieces = pieces;
             }
         }
+    }
+
+    /// A copy to `swap` in later, when the window may already look different.
+    pub fn frozen(&self) -> LastLook {
+        let mut look = self.0.lock().unwrap().clone();
+        look.closed = true;
+        LastLook(Mutex::new(look))
+    }
+
+    pub fn swap(&self, other: &LastLook) {
+        mem::swap(&mut *self.0.lock().unwrap(), &mut *other.0.lock().unwrap());
     }
 
     pub fn is_closed(&self) -> bool {

@@ -558,6 +558,7 @@ pub fn init_shaders(renderer: &mut GlesRenderer) -> Result<(), GlesError> {
             UniformName::new("view", UniformType::Matrix3x3),
             UniformName::new("pixel", UniformType::_1f),
             UniformName::new("gone", UniformType::_1f),
+            UniformName::new("pull", UniformType::_2f),
             UniformName::new("glass", UniformType::_1f),
         ],
     )?;

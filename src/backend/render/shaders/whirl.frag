@@ -20,7 +20,7 @@ varying vec2 v_coords;
 uniform float tint;
 #endif
 
-// The size of the window, if its diagonal is 1.
+// The size of the window, if its diagonal is 1. With a pull: if its farthest corner is 1 away from the hole.
 uniform vec2 window;
 // Its corners, in the same unit.
 uniform float radius;
@@ -30,15 +30,47 @@ uniform mat3 view;
 uniform float pixel;
 // From 0, the whole window, to 1, all of it swallowed.
 uniform float gone;
+// Where the middle of the window is, seen from the hole that pulls it in. Zero if it vanishes into its own middle.
+uniform vec2 pull;
 // Above 0 the texture is the blurred background, and this is how much of it shows through the window.
 uniform float glass;
 
-vec4 window_at(vec2 spot) {
+const float PI = 3.14159265;
+
+vec2 turned(vec2 spot, float angle) {
+    return mat2(cos(angle), sin(angle), -sin(angle), cos(angle)) * spot;
+}
+
+// Where the part of the window that is at this spot now came from, seen from the middle of the window.
+vec2 before_the_pull(vec2 spot) {
+    float now = max(length(spot), 0.0001);
+    // Everything falls, but what is closest to the hole falls in first.
+    float before = pow(pow(now, 2.2) + pow(gone, 1.8), 1.0 / 2.2);
+    float fallen = 1.0 - now / before;
+    // The stream winds on its way in, first to the side that is away from the edge of the screen.
+    float side = pull.x * pull.y > 0.0 ? -1.0 : 1.0;
+    float wind = side * 1.8 * fallen * fallen * sin(5.5 * fallen + 3.5 * gone);
+    float angle = atan(pull.x * spot.y - pull.y * spot.x, dot(pull, spot)) - wind;
+    angle = mod(angle + PI, 2.0 * PI) - PI;
+    // It gets narrow too, unless the window is all around the hole: that would tear it open.
+    if (any(greaterThan(abs(pull), 0.5 * window))) {
+        angle /= 1.0 - 0.87 * mix(gone * gone, 1.0, fallen);
+        if (abs(angle) > PI) {
+            return window;
+        }
+    }
+    return before * turned(normalize(pull), angle) - pull;
+}
+
+vec2 before_the_whirl(vec2 spot) {
     float far = length(spot);
     float turn = 9.0 * gone * pow(max(1.0 - far, 0.0), 1.5);
-    mat2 twist = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
     // The middle is swallowed first.
-    vec2 from = 0.5 * twist * spot * pow(max(far, 0.0001), 0.5 * gone);
+    return 0.5 * turned(spot, turn) * pow(max(far, 0.0001), 0.5 * gone);
+}
+
+vec4 window_at(vec2 spot) {
+    vec2 from = pull == vec2(0.0) ? before_the_whirl(spot) : before_the_pull(spot);
     if (length(max(abs(from) - 0.5 * window + radius, 0.0)) > radius) {
         return vec4(0.0);
     }
