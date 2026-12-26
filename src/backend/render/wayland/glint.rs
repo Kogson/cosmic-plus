@@ -9,7 +9,7 @@ use smithay::{
     desktop::LayerSurface,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Buffer, Logical, Physical, Rectangle, Scale, user_data::UserDataMap},
-    wayland::compositor::with_states,
+    wayland::{compositor::with_states, shell::wlr_layer::Layer},
 };
 
 use super::SurfaceRenderElement;
@@ -68,7 +68,7 @@ pub fn is_bar(layer: &LayerSurface) -> bool {
 }
 
 /// The bar hides by sliding its picture inside its surface, and only its blur region moves along.
-/// Returns where its outline really is, or nothing while it is hidden.
+/// Returns where its outline really is, or nothing while it is hidden and for the desktop itself.
 pub fn slid_outline(
     layer: &LayerSurface,
     geometry: Rectangle<i32, Logical>,
@@ -81,6 +81,9 @@ pub fn slid_outline(
             region.first().map(|rect| rect.loc)
         })
         .unwrap_or_default();
+    } else if matches!(layer.layer(), Layer::Background | Layer::Bottom) {
+        // the desktop icons announce rounded corners, but have no border
+        return None;
     }
     outline
         .intersection(geometry)

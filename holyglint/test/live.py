@@ -80,13 +80,17 @@ while not box and time.time() < end: frame(.5); box = inside()
 assert box, "the live test window did not show up"
 time.sleep(.6); frame(.5); box = inside() or box
 # How far the outline is from the colored inside: title bar on top, a pixel or two elsewhere
-fit = min((off((box[0] - o, box[1] - t, box[2] + o, box[3] + o)), t, o) for t in range(20, 70) for o in range(0, 4))
+end = time.time() + (15 if os.environ.get("STEPS") else 600)
+while True:
+    fit = min((off((box[0] - o, box[1] - t, box[2] + o, box[3] + o)), t, o) for t in range(20, 70) for o in range(0, 4))
+    if fit[0] <= 3 or time.time() > end: break
+    say("Click me and keep me\nin front of your other windows."); time.sleep(.3); frame(.5); box = inside() or box
 print(f"standing still: color error {fit[0]:.0f} of 255 (title bar {fit[1]}, border {fit[2]})", flush=True)
 result = {}
 for step, (name, ask) in enumerate((("drag", "Drag me around by my title bar.\nFast, slow, wherever you like."), ("resize", "Now resize me:\npull my edges and corners.")), 1):
     moved, last, errors, seen, start = 0, box, [], time.time(), time.time()
     while moved < NEED[step - 1] and time.time() - start < 600:
-        say(f"{step} of 2\n\n{ask}\n\n{max(0, NEED[step - 1] - moved):.0f} s left")
+        say(f"{step} of 2\n\n{ask}\n\n{np.ceil(max(0, NEED[step - 1] - moved)):.0f} s left")
         got = frame(.25); now = time.time()
         if not got: seen = now; continue
         box = inside()
