@@ -1,13 +1,20 @@
 # Watches someone drag and resize the live test window and checks in every captured frame that the glint is where it belongs.
 # Usage: live.py [seconds of dragging] [seconds of resizing]. Finds the window by its color, so keep it uncovered.
-import mmap, os, select, sys, time
+import mmap, os, re, select, sys, time
 sys.path.insert(0, os.path.expanduser("~/.local/share/edge-shine"))
 import numpy as np
 from pywayland.client import Display
 from wl import ext_image_capture_source_v1 as cs, ext_image_copy_capture_v1 as cc, wayland
 from glint import settings
 
-NEED = [float(v) for v in sys.argv[1:3]] or [8, 8]; LINE = np.array([0x8F, 0xC7, 0xFF], float); INSIDE = (0x79, 0xC8, 0x00)
+NEED = [float(v) for v in sys.argv[1:3]] or [8, 8]; INSIDE = (0x79, 0xC8, 0x00)
+def theme_line():
+    """The active window's outline color: the theme's window_hint, or its accent color."""
+    theme = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "cosmic/com.system76.CosmicTheme.Dark/v2/")
+    hint = re.findall(r"(?:red|green|blue):\s*([\d.]+)", open(theme + "window_hint").read())
+    if len(hint) == 3: return [255 * float(v) for v in hint]
+    return bytes.fromhex(re.search(r'base:\s*"#(\w{6})', open(theme + "accent").read())[1])
+LINE = np.array(list(theme_line()), float)
 def stop(*problem): sys.__excepthook__(*problem); sys.stderr.flush(); os._exit(2)  # pywayland crashes when Python cleans up
 sys.excepthook = stop
 want = {"wl_shm": (wayland.WlShm, 1), "wl_output": (wayland.WlOutput, 4), "ext_output_image_capture_source_manager_v1": (cs.ExtOutputImageCaptureSourceManagerV1, 1), "ext_image_copy_capture_manager_v1": (cc.ExtImageCopyCaptureManagerV1, 1)}

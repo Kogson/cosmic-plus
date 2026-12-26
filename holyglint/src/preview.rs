@@ -170,7 +170,8 @@ impl canvas::Program<Message, Theme, Renderer> for Preview {
     ) -> Vec<Geometry> {
         let glint = self.0;
         let cosmic = theme.cosmic();
-        let line = Color::from(cosmic.accent_color());
+        // the active window's outline, chosen like cosmic-comp does
+        let line = Color::from(cosmic.window_hint.map_or(cosmic.accent_color(), Into::into));
         let mut frame = Frame::new(renderer, bounds.size());
         let area = screen(bounds);
         let scale = area.width / SCREEN.width;
