@@ -386,6 +386,11 @@ impl Application for App {
             )
             .add(settings::item::builder("Bar").toggler(glint.bar, toggle(|g, on| g.bar = on)))
             .add(
+                settings::item::builder("Bar outline")
+                    .description("Open at the bottom, for bars without their own outline")
+                    .toggler(glint.bar_outline, toggle(|g, on| g.bar_outline = on)),
+            )
+            .add(
                 settings::item::builder("Popups and menus")
                     .toggler(glint.popups, toggle(|g, on| g.popups = on)),
             );

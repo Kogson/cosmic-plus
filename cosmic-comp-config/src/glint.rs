@@ -18,6 +18,8 @@ pub struct GlintConfig {
     pub light: [f32; 2],
     pub windows: bool,
     pub bar: bool,
+    /// A line around the bar that is open below, for bars without an outline of their own
+    pub bar_outline: bool,
     pub popups: bool,
 }
 
@@ -32,6 +34,7 @@ impl Default for GlintConfig {
             light: [0.5, 0.0],
             windows: true,
             bar: true,
+            bar_outline: false,
             popups: true,
         }
     }

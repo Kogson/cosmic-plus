@@ -233,6 +233,7 @@ struct IndicatorSettings {
     color: [f32; 3],
     scale: f64,
     base: f32,
+    open_below: bool,
     glint: Glint,
 }
 type IndicatorCache = RefCell<HashMap<Key, (IndicatorSettings, PixelShaderElement)>>;
@@ -299,11 +300,13 @@ impl IndicatorShader {
             scale,
             color,
             1.0,
+            false,
             FRAME_GLINT.get().0.windows,
         )
     }
 
-    /// Only the glint, for surfaces that draw their outline themselves
+    /// Only the glint, for surfaces that draw their outline themselves,
+    /// or with a `line` below it that fades out towards the lower edge
     pub fn glint<R: AsGlowRenderer>(
         renderer: &R,
         key: impl Into<Key>,
@@ -311,9 +314,21 @@ impl IndicatorShader {
         radius: [u8; 4],
         alpha: f32,
         scale: f64,
+        line: Option<[f32; 3]>,
+        shiny: bool,
     ) -> PixelShaderElement {
         Self::build(
-            renderer, key, geo, 1, radius, alpha, scale, [0.0; 3], 0.0, true,
+            renderer,
+            key,
+            geo,
+            1,
+            radius,
+            alpha,
+            scale,
+            line.unwrap_or_default(),
+            if line.is_some() { 1.0 } else { 0.0 },
+            line.is_some(),
+            shiny,
         )
     }
 
@@ -327,6 +342,7 @@ impl IndicatorShader {
         scale: f64,
         color: [f32; 3],
         base: f32,
+        open_below: bool,
         shiny: bool,
     ) -> PixelShaderElement {
         let glint = if shiny {
@@ -341,6 +357,7 @@ impl IndicatorShader {
             scale,
             color,
             base,
+            open_below,
             glint,
         };
 
@@ -387,6 +404,7 @@ impl IndicatorShader {
                     ),
                     Uniform::new("scale", scale as f32),
                     Uniform::new("base", base),
+                    Uniform::new("open_below", if open_below { 1.0_f32 } else { 0.0 }),
                     Uniform::new("spot", glint.spot),
                     Uniform::new("reach", glint.reach),
                     Uniform::new("glint_color", glint.color),
@@ -507,6 +525,7 @@ pub fn init_shaders(renderer: &mut GlesRenderer) -> Result<(), GlesError> {
             UniformName::new("scale", UniformType::_1f),
             UniformName::new("radius", UniformType::_4f),
             UniformName::new("base", UniformType::_1f),
+            UniformName::new("open_below", UniformType::_1f),
             UniformName::new("spot", UniformType::_2f),
             UniformName::new("reach", UniformType::_1f),
             UniformName::new("glint_color", UniformType::_3f),
@@ -851,6 +870,8 @@ where
     let scale = output.current_scale().fractional_scale();
     let glint = *GLINT.read();
     let output_size = output.geometry().size;
+    let hint = crate::theme::active_window_hint(theme.cosmic());
+    let bar_line = [hint.red, hint.green, hint.blue];
     FRAME_GLINT.set((
         glint,
         [
@@ -986,7 +1007,7 @@ where
                     radii,
                     1.0,
                     scale,
-                    false,
+                    None,
                     &mut |elem| {
                         elements.extend(
                             crop_to_output(NamespacedElement::new(elem, namespace).into())
@@ -1050,7 +1071,7 @@ where
                         radii,
                         1.0,
                         scale,
-                        is_bar(&layer),
+                        is_bar(&layer).then_some(bar_line),
                         &mut |elem| {
                             elements.extend(
                                 crop_to_output(NamespacedElement::new(elem, namespace).into())

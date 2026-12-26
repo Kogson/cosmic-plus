@@ -915,7 +915,7 @@ impl CosmicSurface {
                         radii,
                         alpha,
                         scale.x,
-                        false,
+                        None,
                         push,
                     );
                     push_render_elements_from_surface_tree(
