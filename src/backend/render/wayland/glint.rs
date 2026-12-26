@@ -19,9 +19,10 @@ use crate::{
     wayland::handlers::background_effect::ComputedBlurRegionCachedState,
 };
 
-/// Glint over the border that a popup, panel or launcher draws itself.
+/// Glint over the border that a popup, panel or launcher draws itself, or a bar's outline.
 pub struct GlintElement(PixelShaderElement);
 
+/// `bar_line` is the outline's color if this is a bar.
 /// Only surfaces that announced rounded corners get one, others have no border we know of.
 pub fn push_glint<R>(
     renderer: &R,
@@ -30,15 +31,21 @@ pub fn push_glint<R>(
     radii: [u8; 4],
     alpha: f32,
     scale: f64,
-    on_bar: bool,
+    bar_line: Option<[f32; 3]>,
     push: &mut dyn FnMut(SurfaceRenderElement<R>),
 ) where
     R: Renderer + ImportAll + AsGlowRenderer,
     R::TextureId: Clone + 'static,
 {
     let config = *GLINT.read();
-    let wanted = if on_bar { config.bar } else { config.popups };
-    if !(config.enabled && wanted) || radii == [0; 4] || geometry.is_empty() {
+    let shiny = config.enabled
+        && if bar_line.is_some() {
+            config.bar
+        } else {
+            config.popups
+        };
+    let line = bar_line.filter(|_| config.bar_outline);
+    if !(shiny || line.is_some()) || radii == [0; 4] || geometry.is_empty() {
         return;
     }
     // Lives as long as the surface, so the shader cache can drop its entry afterwards.
@@ -58,6 +65,8 @@ pub fn push_glint<R>(
             radii,
             alpha,
             scale,
+            line,
+            shiny,
         ))
         .into(),
     );

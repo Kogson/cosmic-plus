@@ -13,6 +13,7 @@ glint on/off, preset, color (white or custom), brightness, length, reflection, l
 - COSMIC's code is GPL-3.0, so HolyGlint is too.
 - The preview shows the current wallpaper.
 - Center lines in the preview are an option, off by default, to help place the light. While they are on, the light jumps onto a line that is closer than 8 pixels. The app keeps this in its own settings, because the display program has no use for it.
+- Bar outline: COSMIC can only outline a floating bar all around or not at all. HolyGlint can draw one that is open at the bottom, in the color of the active window's outline. Off by default, and meant for bars whose own outline is off.
 
 **Not now:** packages, other desktops, animated light, per-window rules, moving the light without a mouse.
 

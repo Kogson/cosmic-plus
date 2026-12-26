@@ -118,10 +118,14 @@ fn snap(screen: Rectangle, light: [f32; 2]) -> [f32; 2] {
     [near(light[0], screen.width), near(light[1], screen.height)]
 }
 
-/// Same falloff as `glow` in cosmic-comp's rounded_outline.frag
-fn glow(at: Point, middle: Point, reach: f32) -> f32 {
-    let t = ((at.distance(middle) / reach - 0.1) / 0.9).clamp(0.0, 1.0);
+/// 1 up to `start`, 0 from `end` on. The ranges below are the same as in cosmic-comp's rounded_outline.frag.
+fn fade(value: f32, start: f32, end: f32) -> f32 {
+    let t = ((value - start) / (end - start)).clamp(0.0, 1.0);
     1.0 - t * t * (3.0 - 2.0 * t)
+}
+
+fn glow(at: Point, middle: Point, reach: f32) -> f32 {
+    fade(at.distance(middle) / reach, 0.1, 1.0)
 }
 
 /// Points around a rounded rectangle, close enough together to color each piece on its own
@@ -218,21 +222,24 @@ impl canvas::Program<Message, Theme, Renderer> for Preview {
         let shapes = [
             (
                 glint.windows,
+                false,
                 Rectangle::new(Point::new(180.0, 130.0), Size::new(760.0, 500.0)),
                 24.0,
             ),
             (
                 glint.popups,
+                false,
                 Rectangle::new(Point::new(1190.0, 380.0), Size::new(360.0, 400.0)),
                 24.0,
             ),
             (
                 glint.bar,
+                glint.bar_outline,
                 Rectangle::new(Point::new(20.0, 810.0), Size::new(1560.0, 70.0)),
                 35.0,
             ),
         ];
-        for (shiny, shape, radius) in shapes {
+        for (shiny, open_below, shape, radius) in shapes {
             // whole pixels, or the overlapping pieces of the straight lines would show as dots
             let on_screen = Rectangle {
                 x: area.x + (shape.x * scale).round(),
@@ -261,10 +268,16 @@ impl canvas::Program<Message, Theme, Renderer> for Preview {
                     0.0
                 };
                 let mix = |from: f32, to: f32| from + (to - from) * shine;
-                let color = Color::from_rgb(
+                let alpha = if open_below {
+                    fade((at.y - shape.y) / shape.height, 0.5, 0.9)
+                } else {
+                    1.0
+                };
+                let color = Color::from_rgba(
                     mix(line.r, glint.color[0]),
                     mix(line.g, glint.color[1]),
                     mix(line.b, glint.color[2]),
+                    alpha,
                 );
                 frame.stroke(
                     &Path::line(piece[0], piece[1]),
@@ -351,6 +364,14 @@ mod tests {
         assert_eq!(dragged(-7.0, 50.0), [0.5, 0.75]);
         assert_eq!(dragged(100.0, 7.0), [0.75, 0.5]);
         assert_eq!(dragged(-10.0, 10.0), [0.475, 0.55]);
+    }
+
+    #[test]
+    fn fade_goes_from_one_to_zero() {
+        let values = [0.0, 0.5, 0.7, 0.9, 2.0].map(|value| fade(value, 0.5, 0.9));
+        assert_eq!((values[0], values[1]), (1.0, 1.0));
+        assert!((values[2] - 0.5).abs() < 1e-4);
+        assert_eq!((values[3], values[4]), (0.0, 0.0));
     }
 
     #[test]

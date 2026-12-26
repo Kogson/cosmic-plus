@@ -10,6 +10,7 @@ You change it in the HolyGlint app, and the desktop follows right away:
 - **Reflection:** a second, weaker glint on the opposite side
 - **Light:** drag it to any place on a small copy of your desktop, with center lines it can snap to
 - **Where:** windows, the bar and popups, each on or off
+- **Bar outline:** a line around the bar that fades out at the bottom, for bars without their own outline
 
 > [!NOTE]
 > This is an early version. So far it has been tested on one PC (Pop!_OS 24.04, Nvidia).
