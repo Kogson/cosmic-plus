@@ -9,7 +9,7 @@ pack=$work/cosmic-plus
 mkdir -p "$pack/ready"
 
 # Programs remember the folders they were built in. Nobody has to know the ones of this PC.
-export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build --remap-path-prefix=$work=/build"
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}/download"
 cargo build --release --locked -p cosmic-comp
 cargo build --release --locked -p cosmic-plus
@@ -17,7 +17,7 @@ cargo build --release --locked --manifest-path plus/kosmicplayer/settings/Cargo.
 for program in cosmic-comp cosmic-plus kosmicplayer-settings; do
 	install -m755 "$CARGO_TARGET_DIR/release/$program" "$pack/ready"
 done
-TMPDIR=$work plus/build-bar.sh "$pack/ready"
+TMPDIR=$work RUSTFLAGS="$RUSTFLAGS --remap-path-prefix=$work=/build" plus/build-bar.sh "$pack/ready"
 if grep -laF "$HOME" "$pack"/ready/*; then
 	echo "These programs still contain the path of your home folder." >&2
 	exit 1
