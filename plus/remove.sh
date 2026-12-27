@@ -55,7 +55,12 @@ if has "$parts" holyglint || has "$parts" animations; then
 	for part in glint:holyglint animations:animations; do
 		file=$desktop/${part%:*}
 		if has "$picked" "${part#*:}"; then
-			sed "s/enabled: *[a-z]*/enabled: false/" "$file" >"$file.new"
+			if grep -q 'enabled:' "$file" 2>/dev/null; then
+				sed "s/enabled: *[a-z]*/enabled: false/" "$file" >"$file.new"
+			else
+				mkdir -p "$desktop"
+				echo "(enabled: false)" >"$file.new"
+			fi
 			mv "$file.new" "$file"
 		fi
 	done

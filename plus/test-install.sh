@@ -78,6 +78,10 @@ is "HolyGlint's login entry still works" "$(ls "$share/holyglint")" "start"
 grep -q "sudo rm $SESSIONS/holyglint.desktop" "$HOME/out" || { echo "does not say how to take it off"; exit 1; }
 rm "$SESSIONS/holyglint.desktop"
 
+new_home; mkdir -p "$share/holyglint"; touch "$share/holyglint/holyglint"; chmod +x "$share/holyglint/holyglint"
+install animations; remove holyglint
+is "HolyGlint without settings of its own" "$(cat "$desktop/glint")$(cat "$desktop/animations")" "(enabled: false)(enabled: true)"
+
 new_home; (cd "$repo" && DEST='' holyglint/install.sh) >"$HOME/out" 2>&1
 is "login name of HolyGlint alone" "$(sed -n 's/^Name=//p' "$share/holyglint/holyglint.desktop")" "COSMIC HolyGlint"
 
