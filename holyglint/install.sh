@@ -5,7 +5,10 @@ REPO=$(dirname "$(dirname "$(realpath "$0")")")
 DATA=${XDG_DATA_HOME:-$HOME/.local/share}
 DEST=${DEST:-$DATA/holyglint}
 
-installed=$(dpkg-query -W -f '${Version}' cosmic-comp)
+installed=$(dpkg-query -W -f '${Version}' cosmic-comp 2>/dev/null) || {
+    echo "COSMIC is not installed here, or this is not Pop!_OS." >&2
+    exit 1
+}
 base=$(cat "$REPO/holyglint/based-on")
 if [ "${installed##*~}" != "$base" ]; then
     echo "This version is made for cosmic-comp $base, but yours is ${installed##*~}." >&2
