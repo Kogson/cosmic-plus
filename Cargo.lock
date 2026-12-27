@@ -1151,6 +1151,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cosmic-plus"
+version = "0.1.0"
+dependencies = [
+ "cosmic-comp-config",
+ "holyglint",
+ "kosmicplayer-settings",
+ "libcosmic",
+ "tokio",
+]
+
+[[package]]
 name = "cosmic-protocols"
 version = "0.2.0"
 source = "git+https://github.com/pop-os/cosmic-protocols#c0cff4db14c37ed954983158e4055aa94c7741d9"
@@ -3383,6 +3394,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7a1886916523694cd6ea3d175f03a1e5010699a2a4cc13696d83d7bea1d80638"
 dependencies = [
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "kosmicplayer-settings"
+version = "0.1.0"
+dependencies = [
+ "libcosmic",
+ "tokio",
 ]
 
 [[package]]

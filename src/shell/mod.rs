@@ -3322,7 +3322,7 @@ impl Shell {
                     let whole = set.sticky_layer.element_geometry(&mapped);
                     set.sticky_layer.unmap(&mapped, None);
                     if let Some(whole) = whole {
-                        set.sticky_layer.whirl(mapped, whole, None, false);
+                        set.sticky_layer.close(mapped, whole);
                     }
                     Some(window)
                 }
@@ -3353,7 +3353,7 @@ impl Shell {
                 let closing = w.closing(surface);
                 let unmapped = w.unmap_surface(surface)?;
                 if let Some((window, whole)) = closing {
-                    w.floating_layer.whirl(window, whole, None, false);
+                    w.floating_layer.close(window, whole);
                 }
                 Some(unmapped)
             }) {
@@ -4611,9 +4611,8 @@ impl Shell {
         }) {
             let to = minimize_rectangle(&set.output, &mapped.active_window(), &self.open_windows);
             let whole = set.sticky_layer.element_geometry(&mapped).unwrap();
-            set.sticky_layer
-                .whirl(mapped.clone(), whole, Some(to), false);
-            let geo = set.sticky_layer.unmap(&mapped, None).unwrap();
+            let to = set.sticky_layer.hide(mapped.clone(), whole, to);
+            let geo = set.sticky_layer.unmap(&mapped, to).unwrap();
             set.minimized_windows.push(MinimizedWindow::Floating {
                 window: mapped.clone(),
                 previous: FloatingRestoreData {

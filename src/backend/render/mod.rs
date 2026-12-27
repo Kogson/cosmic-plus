@@ -52,7 +52,7 @@ use crate::{
 };
 
 use cosmic::Theme;
-use cosmic_comp_config::glint::GlintConfig;
+use cosmic_comp_config::{animations::AnimationsConfig, glint::GlintConfig};
 use smithay::{
     backend::{
         allocator::Fourcc,
@@ -139,6 +139,9 @@ pub static ACTIVE_GROUP_COLOR: [f32; 3] = [0.58, 0.922, 0.922];
 
 /// Current glint settings, already limited to their valid range
 pub static GLINT: LazyLock<parking_lot::RwLock<GlintConfig>> = LazyLock::new(Default::default);
+/// Which animations really run, and how fast
+pub static ANIMATIONS: LazyLock<parking_lot::RwLock<AnimationsConfig>> =
+    LazyLock::new(Default::default);
 
 thread_local! {
     /// Glint settings and the light's position for the output being drawn

@@ -1,0 +1,16 @@
+[package]
+name = "cosmic-plus"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+
+[dependencies]
+cosmic-comp-config = { path = "../../cosmic-comp-config" }
+holyglint = { path = "../../holyglint" }
+kosmicplayer-settings = { path = "../kosmicplayer/settings" }
+libcosmic = { git = "https://github.com/pop-os/libcosmic", default-features = false, features = [
+    "wayland",
+    "tokio",
+    "a11y",
+] }
+tokio = { version = "1", features = ["rt", "time"] }

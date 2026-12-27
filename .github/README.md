@@ -1,31 +1,18 @@
-# HolyGlint
+# Cosmic Plus
 
-A light that glints on the outlines of your [COSMIC](https://system76.com/cosmic) desktop. Windows, the bar and popups all face the same light, so the glint slides along their edges when you move a window or the light.
+Extras for the [COSMIC](https://system76.com/cosmic) desktop. You pick the parts you want, and nothing else gets installed.
 
-![The light moves around the screen and the glint on every outline follows it](../holyglint/docs/glint.gif)
+| Part | What you get |
+|---|---|
+| **HolyGlint** | A light that glints on the outlines of windows, the bar and popups. |
+| **Animations** | Hidden windows fall into their icon like into a black hole, closed ones vanish in a whirl, new ones pop up, and the bar's popups slide. |
+| **KosmicPlayer** | A media popup for the bar, with live YouTube video. |
+| **Bar buttons** | A folder for hidden icons with an arrow, and evenly spaced buttons. |
 
-You change it in the HolyGlint app, and the desktop follows right away:
-
-- **Look:** four presets, or your own color, brightness and length
-- **Reflection:** a second, weaker glint on the opposite side
-- **Light:** drag it to any place on a small copy of your desktop, with center lines it can snap to
-- **Where:** windows, the bar and popups, each on or off
-- **Bar outline:** a line around the bar that fades out at the bottom, for bars without their own outline
+The settings of the first three are in one app, **Cosmic Plus**. It only has pages for the parts you picked.
 
 > [!NOTE]
 > This is an early version. So far it has been tested on one PC (Pop!_OS 24.04, Nvidia).
-
-## Before you install
-
-COSMIC has no plugins for something like this. HolyGlint is therefore its own build of [cosmic-comp](https://github.com/pop-os/cosmic-comp), the program that draws the COSMIC desktop, with the glint added. It does not replace your normal COSMIC: it sits next to it as a second choice on the login screen.
-
-You need Pop!_OS 24.04 with the same cosmic-comp version that HolyGlint is based on. To check yours:
-
-```sh
-dpkg-query -W cosmic-comp
-```
-
-The part after the last `~` has to match [`holyglint/based-on`](../holyglint/based-on). The installer checks this too, and stops if they differ.
 
 ## Install
 
@@ -35,91 +22,50 @@ The part after the last `~` has to match [`holyglint/based-on`](../holyglint/bas
    sudo apt install git build-essential pkg-config libudev-dev libgbm-dev libxkbcommon-dev libegl1-mesa-dev libwayland-dev libinput-dev libdbus-1-dev libsystemd-dev libseat-dev libdisplay-info-dev libpixman-1-dev
    ```
 
-2. Download and build HolyGlint. The first build takes a while. Everything goes into your home folder.
+2. Download Cosmic Plus and pick your parts:
 
    ```sh
-   git clone --depth 1 https://github.com/Kogson/holyglint
-   cd holyglint
-   ./holyglint/install.sh
+   git clone --recurse-submodules https://github.com/Kogson/cosmic-plus
+   cd cosmic-plus
+   ./install.sh
    ```
 
-3. Add it to the login screen. The installer prints this command for you:
+   Or name them right away: `./install.sh animations kosmicplayer`. The names are `holyglint`, `animations`, `kosmicplayer` and `bar`.
 
-   ```sh
-   sudo cp ~/.local/share/holyglint/holyglint.desktop /usr/share/wayland-sessions/
-   ```
+Run it again to add a part or to update. What you already have stays.
 
-4. Log out, pick **COSMIC HolyGlint** on the login screen and log in.
-
-## Use
-
-Open **HolyGlint** from the app library. Changes show up immediately and are saved.
-
-![The HolyGlint app with center lines switched on](../holyglint/docs/screenshot.png)
-
-To place the light, drag the white dot in the preview. **Center lines**, below the preview, shows the middle of the screen. While it is on, the dot snaps to a line when you get close.
-
-To go back to normal COSMIC, log out and pick **COSMIC** on the login screen.
+- **HolyGlint and Animations** need their own build of COSMIC's display program, [cosmic-comp](https://github.com/pop-os/cosmic-comp). It becomes a second choice on the login screen, called COSMIC HolyGlint, and your normal COSMIC stays as it is. The first build takes a while. At the end the installer prints the one command that needs `sudo`. If you pick only one of the two, the other one is switched off.
+- **Only HolyGlint?** It has [its own app and page](https://github.com/Kogson/holyglint), and the installer takes you there.
+- **Only KosmicPlayer?** You get [its own settings window](https://github.com/Kogson/KosmicPlayer) instead of the Cosmic Plus app.
+- **Bar buttons** do not change your bar by themselves. [How to use them](../plus/README.md)
 
 ## After a COSMIC update
 
-When cosmic-comp is updated, your HolyGlint build no longer matches the rest of the desktop. The HolyGlint login then starts normal COSMIC, so you can always log in, just without the glint. To get it back, update HolyGlint in the folder you downloaded:
-
-```sh
-git pull
-./holyglint/install.sh
-```
-
-If the installer says the versions differ, HolyGlint has not been updated for the new COSMIC yet.
-
-## If something goes wrong
-
-- **No glint, and the app says "This is normal COSMIC":** either you picked COSMIC on the login screen, or COSMIC was updated (see above).
-- **No glint, and no message in the app:** check that **Glint** and the switches under **Show on** are on.
-- **The desktop crashes right after login:** log in again right away. If the last start was less than 30 seconds ago, HolyGlint starts normal COSMIC instead. Or pick **COSMIC** on the login screen.
-
-Please report problems [here](https://github.com/Kogson/holyglint/issues), not to System76, even if they look like a COSMIC bug. Include your graphics card, the output of `dpkg-query -W cosmic-comp`, and the messages from `journalctl -b _COMM=cosmic-comp`. Read through them first, because they can contain window titles or file names.
-
-## Known limits
-
-- Only for COSMIC on Pop!_OS 24.04. The installer relies on its packages.
-- The light can only be moved with the mouse.
-- Popups only get a glint if they tell COSMIC about their rounded corners.
+When cosmic-comp is updated, the COSMIC HolyGlint login starts normal COSMIC, so you can always log in, just without the light and the animations. Run `git pull --recurse-submodules` and `./install.sh` again. If the installer says the versions differ, Cosmic Plus has not been updated for the new COSMIC yet.
 
 ## Remove
 
-Log in to normal COSMIC first, then:
+There is no uninstaller yet. For the display program, log in to normal COSMIC first.
 
-```sh
-sudo rm /usr/share/wayland-sessions/holyglint.desktop
-rm -r ~/.local/share/holyglint
-rm ~/.local/share/applications/io.github.kogson.HolyGlint.desktop
-rm ~/.local/share/icons/hicolor/scalable/apps/io.github.kogson.HolyGlint.svg
-rm -rf ~/.config/cosmic/io.github.kogson.HolyGlint ~/.config/cosmic/com.system76.CosmicComp/v1/glint
-```
+| Part | Remove |
+|---|---|
+| Display program | `/usr/share/wayland-sessions/holyglint.desktop` (needs `sudo`), `~/.local/share/holyglint` |
+| The app | `~/.local/share/cosmic-plus`, `~/.local/share/applications/io.github.kogson.CosmicPlus.desktop` |
+| Bar buttons | `~/.local/share/status-hub`, after taking them out of the bar |
+| KosmicPlayer | `systemctl --user disable --now kosmicplayer-clock`, then `~/.local/share/kosmicplayer`, `~/.local/bin/kosmicplayer`, `~/.config/systemd/user/kosmicplayer-clock.service` and `~/.local/share/applications/io.github.kogson.KosmicPlayer*` |
 
 ## For developers
 
 | Where | What |
 |---|---|
-| `holyglint/src/` | the app |
-| `holyglint/session/` | the login entry, and the fallback to normal COSMIC |
-| `holyglint/test/` | [tests](../holyglint/test/README.md) that run in a sealed window |
-| `holyglint/docs/design.md` | what was decided, and why |
-| `cosmic-comp-config/src/glint.rs` | the settings, and the math the app and the desktop share |
-| `src/backend/render/wayland/glint.rs`, `src/backend/render/shaders/rounded_outline.frag` | drawing the glint |
+| `install.sh`, `plus/test-install.sh` | the installer, and its test with pretend build tools |
+| `plus/app` | the app and the Animations page |
+| `holyglint`, `plus/kosmicplayer/settings` | the other two pages, each also an app of its own |
+| `cosmic-comp-config/src/animations.rs` | the settings of the animations |
+| `plus/docs` | what was decided, and why |
 
-Everything else is cosmic-comp at the commit named in `holyglint/based-on`, and [its own README](../README.md) covers it. The app writes its settings to the key `glint` next to COSMIC's own display settings, and the desktop watches that key.
-
-Run the unit tests with:
-
-```sh
-cargo test -p holyglint
-cargo test -p cosmic-comp-config
-```
+Everything else is cosmic-comp at the commit named in `holyglint/based-on`, and [its own README](../README.md) covers it.
 
 ## License
 
-[GPL-3.0-only](../LICENSE), like cosmic-comp, which is made by System76 and its contributors. HolyGlint is not affiliated with System76.
-
-The wallpaper in the pictures is by System76, from [cosmic-wallpapers](https://github.com/pop-os/cosmic-wallpapers), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+[GPL-3.0-only](../LICENSE), like cosmic-comp, which is made by System76 and its contributors. Cosmic Plus is not affiliated with System76.

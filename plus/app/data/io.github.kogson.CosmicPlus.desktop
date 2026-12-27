@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Cosmic Plus
+Comment=Settings for the light, the animations and the media player
+Exec=@DIR@/cosmic-plus
+Icon=io.github.kogson.CosmicPlus
+Categories=Settings;DesktopSettings;
+Keywords=glint;light;animations;black hole;media;music;player;KosmicPlayer;HolyGlint;
+StartupWMClass=io.github.kogson.CosmicPlus

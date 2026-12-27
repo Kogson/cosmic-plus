@@ -2,7 +2,7 @@
 
 use crate::{
     backend::render::{
-        ACTIVE_GROUP_COLOR, BackdropShader, GROUP_COLOR, IndicatorShader, Key, Usage,
+        ACTIVE_GROUP_COLOR, ANIMATIONS, BackdropShader, GROUP_COLOR, IndicatorShader, Key, Usage,
         element::AsGlowRenderer,
     },
     shell::{
@@ -4960,8 +4960,10 @@ fn render_old_tree_windows<R>(
         percentage,
         is_swap_mode,
         |mapped, elem_geometry, geo, alpha, is_minimizing| {
-            // The floating layer draws them, in a whirlpool.
-            if is_minimizing || mapped.active_window().last_look().is_closed() {
+            // The floating layer draws them, in a black hole or a whirlpool.
+            if is_minimizing && ANIMATIONS.read().hide
+                || mapped.active_window().last_look().is_closed()
+            {
                 return;
             }
             mapped.push_render_elements(

@@ -51,6 +51,7 @@ pub use cosmic_comp_config::EdidProduct;
 use cosmic_comp_config::{
     ActivationPolicy, AppearanceConfig, CosmicCompConfig, CursorHideConfig, DecorationPreference,
     KeyboardConfig, TileBehavior, XkbConfig, XwaylandDescaling, XwaylandEavesdropping, ZoomConfig,
+    animations::AnimationsConfig,
     glint::GlintConfig,
     input::{DeviceState as InputDeviceState, InputConfig, TouchpadOverride},
     output::comp::{
@@ -194,6 +195,7 @@ impl Config {
             });
 
         *crate::backend::render::GLINT.write() = cosmic_comp_config.glint.clamped();
+        *crate::backend::render::ANIMATIONS.write() = cosmic_comp_config.animations.effective();
 
         // `cursor_hide_timeout` was replaced by the grouped `cursor_hide` key.
         // Seed the new key once so configs hand-edited before the rename keep
@@ -1029,6 +1031,11 @@ fn config_changed(config: cosmic_config::Config, keys: Vec<String>, state: &mut 
                         state.backend.schedule_render(output);
                     }
                 }
+            }
+            "animations" => {
+                let new = get_config::<AnimationsConfig>(&config, "animations");
+                state.common.config.cosmic_conf.animations = new;
+                *crate::backend::render::ANIMATIONS.write() = new.effective();
             }
             "cursor_shake_to_find" => {
                 let new = get_config::<bool>(&config, "cursor_shake_to_find");

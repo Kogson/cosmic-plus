@@ -30,7 +30,7 @@ use smithay::{
 
 use crate::{
     backend::render::{
-        IndicatorShader, Key, Usage,
+        ANIMATIONS, IndicatorShader, Key, Usage,
         element::AsGlowRenderer,
         whirl::{Picture, push_whirl},
     },
@@ -89,6 +89,12 @@ enum Animation {
         previous_geometry: Rectangle<i32, Local>,
         target_geometry: Rectangle<i32, Local>,
     },
+    /// COSMIC's own way back, without a black hole.
+    Unminimize {
+        start: Instant,
+        previous_geometry: Rectangle<i32, Local>,
+        target_geometry: Rectangle<i32, Local>,
+    },
     Shake {
         start: Instant,
         geometry: Rectangle<i32, Local>,
@@ -106,11 +112,21 @@ enum Animation {
     Open { start: Instant },
 }
 
+/// How long the way into the bar icon takes, or the one into the window's own middle.
+fn whirl_duration(into_icon: bool) -> Duration {
+    ANIMATIONS.read().takes(if into_icon {
+        PULL_ANIMATION_DURATION
+    } else {
+        MINIMIZE_ANIMATION_DURATION
+    })
+}
+
 impl Animation {
     fn start(&self) -> &Instant {
         match self {
             Animation::Tiled { start, .. } => start,
             Animation::Minimize { start, .. } => start,
+            Animation::Unminimize { start, .. } => start,
             Animation::Shake { start, .. } => start,
             Animation::Whirl { start, .. } => start,
             Animation::Open { start } => start,
@@ -120,9 +136,11 @@ impl Animation {
     fn duration(&self) -> Duration {
         match self {
             Animation::Tiled { .. } => ANIMATION_DURATION,
-            Animation::Whirl { hole: Some(_), .. } => PULL_ANIMATION_DURATION,
-            Animation::Minimize { .. } | Animation::Whirl { .. } => MINIMIZE_ANIMATION_DURATION,
-            Animation::Open { .. } => OPEN_ANIMATION_DURATION,
+            Animation::Minimize { .. } | Animation::Unminimize { .. } => {
+                MINIMIZE_ANIMATION_DURATION
+            }
+            Animation::Whirl { hole, .. } => whirl_duration(hole.is_some()),
+            Animation::Open { .. } => ANIMATIONS.read().takes(OPEN_ANIMATION_DURATION),
             Animation::Shake { .. } => SHAKE_ANIMATION_DURATION,
         }
     }
@@ -157,6 +175,7 @@ impl Animation {
             Animation::Tiled { .. } | Animation::Shake { .. } | Animation::Whirl { .. } => 1.0,
             Animation::Open { .. } => ease(EaseOutCubic, 0.0, 1.0, self.progress()),
             Animation::Minimize { .. } => super::minimize_alpha(self.eased_progress()),
+            Animation::Unminimize { .. } => super::unminimize_alpha(self.eased_progress()),
         }
     }
 
@@ -166,6 +185,9 @@ impl Animation {
                 previous_geometry, ..
             } => *previous_geometry,
             Animation::Minimize {
+                previous_geometry, ..
+            }
+            | Animation::Unminimize {
                 previous_geometry, ..
             } => *previous_geometry,
             Animation::Shake { geometry, .. } => *geometry,
@@ -204,6 +226,9 @@ impl Animation {
             }
             Animation::Whirl { whole, .. } => return *whole,
             Animation::Minimize {
+                target_geometry, ..
+            }
+            | Animation::Unminimize {
                 target_geometry, ..
             } => *target_geometry,
             Animation::Tiled { .. } => {
@@ -438,8 +463,12 @@ impl FloatingLayout {
         if animate {
             if let Some(existing_anim) = self.animations.get_mut(&mapped) {
                 match existing_anim {
-                    Animation::Whirl { whole, .. } => {
-                        *whole = geometry;
+                    Animation::Whirl { whole: target, .. }
+                    | Animation::Unminimize {
+                        target_geometry: target,
+                        ..
+                    } => {
+                        *target = geometry;
                     }
                     Animation::Minimize { .. }
                     | Animation::Tiled { .. }
@@ -731,12 +760,45 @@ impl FloatingLayout {
         self.space.refresh();
         let target_geometry = self.space.element_geometry(&mapped).unwrap().as_local();
 
-        self.whirl(mapped, target_geometry, Some(from), true);
+        if ANIMATIONS.read().hide {
+            self.whirl(mapped, target_geometry, Some(from), true);
+            return;
+        }
+        mapped.active_window().kept_picture().lock().unwrap().take();
+        self.animations.insert(
+            mapped,
+            Animation::Unminimize {
+                start: Instant::now(),
+                previous_geometry: from,
+                target_geometry,
+            },
+        );
+    }
+
+    /// Call this before a window is unmapped because it gets hidden. Returns what to tell `unmap`: where to shrink it
+    /// to, or nothing if the black hole takes care of it.
+    pub fn hide(
+        &mut self,
+        window: CosmicMapped,
+        whole: Rectangle<i32, Local>,
+        to: Rectangle<i32, Local>,
+    ) -> Option<Rectangle<i32, Local>> {
+        if !ANIMATIONS.read().hide {
+            return Some(to);
+        }
+        self.whirl(window, whole, Some(to), false);
+        None
+    }
+
+    /// Lets a window vanish in its own middle, because it was closed.
+    pub fn close(&mut self, window: CosmicMapped, whole: Rectangle<i32, Local>) {
+        if ANIMATIONS.read().close {
+            self.whirl(window, whole, None, false);
+        }
     }
 
     /// Lets the window vanish into `hole`, or into its own middle, or come `back` out of there.
-    /// Call this before a window is unmapped, or it can't turn around on its way.
-    pub fn whirl(
+    fn whirl(
         &mut self,
         window: CosmicMapped,
         whole: Rectangle<i32, Local>,
@@ -759,10 +821,7 @@ impl FloatingLayout {
         if !back && hole.is_some() && window.is_window() {
             *window.active_window().kept_picture().lock().unwrap() = Some(picture.clone());
         }
-        let duration = match hole {
-            Some(_) => PULL_ANIMATION_DURATION,
-            None => MINIMIZE_ANIMATION_DURATION,
-        };
+        let duration = whirl_duration(hole.is_some());
         self.animations.insert(
             window,
             Animation::Whirl {
@@ -784,6 +843,9 @@ impl FloatingLayout {
 
     /// The window was just opened.
     pub fn pop_up(&mut self, window: &CosmicMapped) {
+        if !ANIMATIONS.read().open {
+            return;
+        }
         let start = Instant::now();
         self.animations
             .insert(window.clone(), Animation::Open { start });

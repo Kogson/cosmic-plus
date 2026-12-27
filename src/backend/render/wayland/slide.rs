@@ -22,7 +22,8 @@ use super::{
     push_render_elements_from_surface_tree,
 };
 use crate::{
-    backend::render::element::AsGlowRenderer, wayland::handlers::compositor::FRAME_TIME_FILTER,
+    backend::render::{ANIMATIONS, element::AsGlowRenderer},
+    wayland::handlers::compositor::FRAME_TIME_FILTER,
 };
 
 const OPEN: Duration = Duration::from_millis(200);
@@ -96,6 +97,9 @@ pub fn popup_edge(
     popup: &PopupKind,
     geometry: Rectangle<i32, Logical>,
 ) -> Option<Edge> {
+    if !ANIMATIONS.read().popups {
+        return None;
+    }
     let PopupKind::Xdg(xdg) = popup else {
         return None;
     };
@@ -114,6 +118,7 @@ pub fn popup_edge(
 
 pub fn layer_edge(layer: &LayerSurface) -> Option<Edge> {
     match layer.namespace() {
+        _ if !ANIMATIONS.read().popups => None,
         "app-library" => Some(Edge::Bottom), // right above the bar
         "launcher" => Some(Edge::Top),
         _ => None,
@@ -131,9 +136,10 @@ pub fn openness(output: &Output, surface: &WlSurface, card: &Card) -> f32 {
             .data_map
             .get_or_insert_threadsafe(|| OpenedAt(Instant::now()))
             .0;
-        let openness = eased(since, OPEN);
+        let duration = ANIMATIONS.read().takes(OPEN);
+        let openness = eased(since, duration);
         if openness < 1.0 {
-            busy_until(since + OPEN);
+            busy_until(since + duration);
         }
         let on_screen = states.data_map.get_or_insert_threadsafe(OnScreen::default);
         let mut on_screen = on_screen.lock().unwrap();
@@ -165,7 +171,7 @@ pub fn closed(surface: &WlSurface) {
             shown,
             since,
         });
-        busy_until(since + CLOSE);
+        busy_until(since + ANIMATIONS.read().takes(CLOSE));
     }
 }
 
@@ -181,7 +187,8 @@ pub fn draw_leaving<R>(
 {
     let scale = output.current_scale().fractional_scale();
     let mut leaving = LEAVING.lock().unwrap();
-    leaving.retain(|leaving| leaving.since.elapsed() < CLOSE);
+    let duration = ANIMATIONS.read().takes(CLOSE);
+    leaving.retain(|leaving| leaving.since.elapsed() < duration);
     for Leaving {
         surface,
         shown,
@@ -190,7 +197,7 @@ pub fn draw_leaving<R>(
         .iter()
         .filter(|leaving| leaving.shown.output == output.name())
     {
-        let left = shown.openness * (1.0 - eased(*since, CLOSE));
+        let left = shown.openness * (1.0 - eased(*since, duration));
         let mut push = |elem, cut| push(elem, shown.card.namespace, cut);
         let picture = Some(shown.picture.as_slice());
         let card = &shown.card;

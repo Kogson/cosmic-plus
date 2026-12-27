@@ -1101,10 +1101,9 @@ impl Workspace {
             .mapped()
             .find(|m| m.windows().any(|(ref s, _)| s == surface))
             .cloned()?;
-        if let Some(whole) = self.element_geometry(&mapped) {
-            self.floating_layer
-                .whirl(mapped.clone(), whole, Some(to), false);
-        }
+        let shrink_to = self
+            .element_geometry(&mapped)
+            .and_then(|whole| self.floating_layer.hide(mapped.clone(), whole, to));
         let was_maximized = if let Some(MaximizedState {
             original_geometry,
             original_layer,
@@ -1115,7 +1114,7 @@ impl Workspace {
             // to get the correct animation in the tiling case.
             match original_layer {
                 ManagedLayer::Tiling if self.tiling_enabled => {
-                    self.floating_layer.unmap(&mapped, None);
+                    self.floating_layer.unmap(&mapped, shrink_to);
                 }
                 _ => {}
             }
@@ -1134,7 +1133,7 @@ impl Workspace {
         mapped.configure();
 
         let was_snapped = *mapped.floating_tiled.lock().unwrap();
-        if let Some(geometry) = self.floating_layer.unmap(&mapped, None) {
+        if let Some(geometry) = self.floating_layer.unmap(&mapped, shrink_to) {
             return Some(MinimizedWindow::Floating {
                 window: mapped,
                 previous: FloatingRestoreData {

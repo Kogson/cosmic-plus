@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use crate::input::TouchpadOverride;
 
+pub mod animations;
 pub mod glint;
 pub mod input;
 #[cfg(feature = "output")]
@@ -121,6 +122,7 @@ pub struct CosmicCompConfig {
     pub activation_policy: ActivationPolicy,
     pub decoration_preference: DecorationPreference,
     pub glint: glint::GlintConfig,
+    pub animations: animations::AnimationsConfig,
 }
 
 impl Default for CosmicCompConfig {
@@ -165,6 +167,7 @@ impl Default for CosmicCompConfig {
             activation_policy: ActivationPolicy::default(),
             decoration_preference: DecorationPreference::default(),
             glint: Default::default(),
+            animations: Default::default(),
         }
     }
 }
