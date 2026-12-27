@@ -6,7 +6,7 @@ What Cosmic Plus has besides the desktop itself, which is built and installed wi
 
 | Part | What it is |
 |---|---|
-| `now-playing` | The media player, from its own repo [now-playing](https://github.com/Kogson/now-playing). Change it there. |
+| `kosmicplayer` | [KosmicPlayer](https://github.com/Kogson/KosmicPlayer), the media player and its settings window, from its own repo. Change it there. |
 | `status-hub.patch` | [Status Hub](https://github.com/marcelogomes90/cosmic-ext-applet-status-hub) 1.6.0, the folder for hidden icons, with an arrow that turns instead of the three dots. |
 | `bar-button` (in the same patch) | A bar button like COSMIC's own, but as wide as asked for. COSMIC's have a fixed width, so the icons cannot be spaced evenly with them. |
 | `settings` | The settings of the bar that this spacing is made for. |
@@ -19,4 +19,4 @@ of the apps:
     cp settings/button-configs ~/.config/cosmic/com.system76.CosmicPanelButton/v1/configs
 
 Get the media player along with a fresh copy of this repo: `git clone --recurse-submodules`. To take over a newer version
-of it: `git submodule update --remote now-playing`, then commit.
+of it: `git submodule update --remote kosmicplayer`, then commit.

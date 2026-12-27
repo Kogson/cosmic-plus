@@ -2,7 +2,7 @@
 # Builds the bar's buttons and sets them up in your home folder, together with the media player. No sudo needed.
 set -eu
 cd "$(dirname "$(realpath "$0")")"
-[ -x now-playing/install.sh ] || git submodule update --init now-playing
+[ -x kosmicplayer/install.sh ] || git submodule update --init kosmicplayer
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -20,7 +20,7 @@ mkdir -p "$HOME/.local/share/applications"
 for file in *.desktop; do
 	sed "s|@HOME@|$HOME|g" "$file" >"$HOME/.local/share/applications/$file"
 done
-now-playing/install.sh
+kosmicplayer/install.sh
 
 echo
 echo "The buttons and the media player are ready. See README.md for the bar's settings, then log in again."

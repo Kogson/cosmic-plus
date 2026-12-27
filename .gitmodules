@@ -1,4 +1,4 @@
-[submodule "plus/now-playing"]
-	path = plus/now-playing
-	url = https://github.com/Kogson/now-playing.git
+[submodule "plus/kosmicplayer"]
+	path = plus/kosmicplayer
+	url = https://github.com/Kogson/KosmicPlayer.git
 	branch = main
