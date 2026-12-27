@@ -46,7 +46,8 @@ if has "$picked" bar; then
 	hub=$HOME/.local/share/status-hub
 	rm -f "$hub/bar-button" "$hub/cosmic-ext-applet-status-hub" "$data/applications/$id.Launcher.desktop" \
 		"$data/applications/$id.Player.desktop" \
-		"$data/applications/io.github.marcelogomes90.cosmic-ext-applet-status-hub.desktop"
+		"$data/applications/io.github.marcelogomes90.cosmic-ext-applet-status-hub.desktop" \
+		"$HOME/.local/share/icons/hicolor/scalable/apps/io.github.marcelogomes90.cosmic-ext-applet-status-hub.svg"
 	rmdir "$hub" 2>/dev/null || true
 fi
 if has "$parts" holyglint || has "$parts" animations; then

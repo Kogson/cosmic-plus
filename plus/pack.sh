@@ -24,8 +24,8 @@ if grep -laF "$HOME" "$pack"/ready/*; then
 fi
 
 tar c LICENSE install.sh holyglint/install.sh holyglint/based-on holyglint/session \
-	plus/install-bar.sh plus/remove.sh plus/*.desktop plus/app/data \
-	plus/kosmicplayer/LICENSE plus/kosmicplayer/*.sh plus/kosmicplayer/*.py plus/kosmicplayer/*.js plus/kosmicplayer/*.desktop \
+	plus/install-bar.sh plus/remove.sh plus/*.desktop plus/*.svg plus/app/data \
+	plus/kosmicplayer/LICENSE plus/kosmicplayer/README.md plus/kosmicplayer/extension plus/kosmicplayer/*.sh plus/kosmicplayer/*.py plus/kosmicplayer/*.js plus/kosmicplayer/*.desktop \
 	plus/kosmicplayer/*.svg plus/kosmicplayer/*.service plus/kosmicplayer/kosmicplayer plus/kosmicplayer/kosmicplayer-clock |
 	tar x -C "$pack"
 cat >"$pack/SOURCE" <<-END

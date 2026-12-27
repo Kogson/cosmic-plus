@@ -73,6 +73,10 @@ fi
 	exit 1
 }
 [ -e plus/kosmicplayer/install.sh ] || git submodule update --init plus/kosmicplayer
+# If something is missing, say so before anything is changed.
+if has "$parts" holyglint || has "$parts" animations; then holyglint/install.sh --check; fi
+if has "$parts" kosmicplayer; then plus/kosmicplayer/install.sh --check; fi
+
 # KosmicPlayer alone has its own settings window, everything else needs the one from here. Once that is there, it stays.
 own_window=true
 [ ! -e "$app/cosmic-plus" ] || own_window=false

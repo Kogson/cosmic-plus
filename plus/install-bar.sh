@@ -10,6 +10,7 @@ if [ -n "${BUILT:-}" ]; then
 else
 	./build-bar.sh "$hub"
 fi
+install -Dm644 -t "$HOME/.local/share/icons/hicolor/scalable/apps" ./*.svg
 for file in *.desktop; do
 	sed "s|@HOME@|$HOME|g" "$file" >"$HOME/.local/share/applications/$file"
 done

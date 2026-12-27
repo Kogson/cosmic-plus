@@ -12,6 +12,7 @@ if [ "${installed##*~}" != "$base" ]; then
     echo "Get one that matches, otherwise parts of your desktop may not work together." >&2
     exit 1
 fi
+[ "${1:-}" != --check ] || exit 0 # Cosmic Plus asks before it changes anything
 
 cd "$REPO"
 built=${BUILT:-${CARGO_TARGET_DIR:-target}/release} # BUILT: the programs of a ready-made download

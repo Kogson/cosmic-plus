@@ -48,6 +48,16 @@ is "own settings stay" "$(tr -d '\n ' <"$desktop/animations")" "(enabled:true,sp
 "$repo/plus/kosmicplayer/install.sh" >/dev/null 2>&1
 is "updating the player alone" "$(entries)" "Button CosmicPlus Popup "
 
+new_home; tool python3 'exit 1'
+if "$repo/install.sh" animations kosmicplayer >"$work/out" 2>&1; then echo "missing packages accepted"; exit 1; fi
+is "missing packages change nothing" "$(ls -A "$HOME")$(grep -c "sudo apt install python3-gi" "$work/out")" "1"
+rm "$work/tools/python3"
+
+new_home; tool dpkg-query "echo '1~abcdefg'"
+if "$repo/install.sh" animations kosmicplayer >"$work/out" 2>&1; then echo "other COSMIC version accepted"; exit 1; fi
+is "another COSMIC version changes nothing" "$(ls -A "$HOME")$(grep -c "made for cosmic-comp" "$work/out")" "1"
+tool dpkg-query "echo '1~$(cat "$repo/holyglint/based-on")'"
+
 new_home; echo "2 3" | install
 is "picked by numbers" "$(tr '\n' ' ' <"$share/cosmic-plus/parts")" "animations kosmicplayer "
 
