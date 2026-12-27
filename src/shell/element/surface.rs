@@ -7,6 +7,7 @@ use crate::{
             kept::{LastLook, Piece},
             push_render_elements_from_surface_tree,
         },
+        whirl::Picture,
     },
     shell::focus::target::PointerFocusTarget,
     wayland::handlers::{
@@ -1045,6 +1046,13 @@ impl CosmicSurface {
         self.0
             .user_data()
             .get_or_insert_threadsafe(LastLook::default)
+    }
+
+    /// What it looked like when it was hidden.
+    pub fn kept_picture(&self) -> &Mutex<Option<Picture>> {
+        self.0
+            .user_data()
+            .get_or_insert_threadsafe(Mutex::<Option<Picture>>::default)
     }
 
     pub fn x11_surface(&self) -> Option<&X11Surface> {

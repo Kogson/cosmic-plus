@@ -1,6 +1,9 @@
 //! A window that is swallowed by a whirlpool or a black hole, or comes back out of it.
 
-use std::sync::{Arc, Mutex};
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use glam::{Affine2, Mat3, Vec2};
 use smithay::{
@@ -42,6 +45,10 @@ pub struct WhirlShader(pub GlesTexProgram);
 pub struct Picture {
     drawn: Arc<Mutex<Vec<(ContextId<GlesTexture>, GlesTexture)>>>,
     look: Option<Arc<LastLook>>,
+    /// It is from before the window was hidden.
+    kept: bool,
+    /// When the window was last found to be blank on its way back, or `None` once it was not.
+    blank: Arc<Mutex<Option<Option<Instant>>>>,
 }
 
 impl Picture {
@@ -51,8 +58,52 @@ impl Picture {
         // Title bars that we draw get smaller at once, they would not fit.
         let whole = window.is_window() && surface.is_decorated(false);
         Picture {
-            drawn: Default::default(),
             look: whole.then(|| Arc::new(surface.last_look().frozen())),
+            ..Default::default()
+        }
+    }
+
+    /// For a window that comes back. Some apps, like Steam, wipe themselves when they are hidden and need a moment
+    /// to paint themselves again, so it is the picture from before that, if there is one.
+    pub fn from_before(window: &CosmicMapped) -> Self {
+        let kept = window.active_window().kept_picture().lock().unwrap().take();
+        kept.map(Picture::again).unwrap_or_default()
+    }
+
+    /// The same picture for the way back.
+    pub fn again(self) -> Self {
+        Picture {
+            kept: true,
+            blank: Default::default(),
+            ..self
+        }
+    }
+
+    /// Whether the window has arrived, but is still blank.
+    pub fn is_needed(&self) -> bool {
+        matches!(*self.blank.lock().unwrap(), Some(Some(_)))
+    }
+
+    /// Looks whether the window is blank while `shown` is not, until it no longer is. That takes a while on the
+    /// graphics card, so not all the time.
+    fn look_at<R>(&self, renderer: &mut R, window: &CosmicMapped, scale: f64, shown: &GlesTexture)
+    where
+        R: AsGlowRenderer,
+        R::TextureId: Send + Clone + 'static,
+        CosmicMappedRenderElement<R>: RenderElement<R>,
+    {
+        let mut blank = self.blank.lock().unwrap();
+        let due = match *blank {
+            None => true,
+            Some(None) => false,
+            Some(Some(last)) => last.elapsed() > Duration::from_millis(16),
+        };
+        if due {
+            // Something white was hidden, so it is not waiting for anything.
+            let waits = !is_blank(renderer, shown).unwrap_or(false)
+                && flatten(renderer, window, scale)
+                    .is_ok_and(|texture| is_blank(renderer, &texture).unwrap_or(false));
+            *blank = Some(waits.then(Instant::now));
         }
     }
 }
@@ -85,7 +136,7 @@ pub fn push_whirl<R>(
     let mut pictures = picture.drawn.lock().unwrap();
     // A maximized window only gets its size back while it is on its way. Vanishing windows may change too, but
     // nobody has to see that.
-    if back {
+    if back && !picture.kept {
         let size: Size<i32, Physical> = window.geometry().size.to_physical_precise_round(scale);
         let buffer_size = size.to_logical(1).to_buffer(1, Transform::Normal);
         pictures
@@ -104,6 +155,14 @@ pub fn push_whirl<R>(
         if let Some(look) = look {
             surface.last_look().swap(look);
         }
+        // Nothing is left of what it looked like: black is not as glaring as white.
+        let drawn = drawn.and_then(|texture| {
+            if back && is_blank(renderer, &texture).map_err(RenderError::Rendering)? {
+                paint(renderer, window, scale, &[], Color32F::BLACK)
+            } else {
+                Ok(texture)
+            }
+        });
         match drawn {
             Ok(texture) => pictures.push((context.clone(), texture)),
             Err(err) => {
@@ -116,6 +175,11 @@ pub fn push_whirl<R>(
         .iter()
         .find(|(drawn_by, _)| *drawn_by == context)
         .unwrap();
+
+    // It is almost there.
+    if back && gone < 0.15 {
+        picture.look_at(renderer, window, scale, texture);
+    }
 
     let middle = |rect: Rectangle<f64, Physical>| rect.loc + rect.size.downscale(2.0).to_point();
     let around = |center: Point<f64, Physical>, radius: f64| {
@@ -242,7 +306,6 @@ where
     R::TextureId: Send + Clone + 'static,
     CosmicMappedRenderElement<R>: RenderElement<R>,
 {
-    let size: Size<i32, Physical> = window.geometry().size.to_physical_precise_round(scale);
     let (mut elements, mut below) = (Vec::new(), Vec::new());
     window.push_render_elements(
         renderer,
@@ -258,7 +321,23 @@ where
     elements.append(&mut below);
     // There is nothing behind the window to blur in here. That is done below the whirlpool.
     elements.retain(|elem| !elem.is_framebuffer_effect());
+    paint(renderer, window, scale, &elements, Color32F::TRANSPARENT)
+}
 
+/// Draws these into a texture as large as the window.
+fn paint<R>(
+    renderer: &mut R,
+    window: &CosmicMapped,
+    scale: f64,
+    elements: &[CosmicMappedRenderElement<R>],
+    background: Color32F,
+) -> Result<GlesTexture, RenderError<R::Error>>
+where
+    R: AsGlowRenderer,
+    R::TextureId: Send + Clone + 'static,
+    CosmicMappedRenderElement<R>: RenderElement<R>,
+{
+    let size: Size<i32, Physical> = window.geometry().size.to_physical_precise_round(scale);
     let buffer_size = size.to_logical(1).to_buffer(1, Transform::Normal);
     let mut texture =
         Offscreen::<GlesTexture>::create_buffer(renderer, Fourcc::Abgr8888, buffer_size)
@@ -267,9 +346,52 @@ where
         .bind(&mut texture)
         .map_err(RenderError::Rendering)?;
     let sync = OutputDamageTracker::new(size, scale, Transform::Normal)
-        .render_output(renderer, &mut target, 0, &elements, Color32F::TRANSPARENT)?
+        .render_output(renderer, &mut target, 0, elements, background)?
         .sync;
     drop(target);
     renderer.wait(&sync).map_err(RenderError::Rendering)?;
     Ok(texture)
+}
+
+/// Whether the picture is plain white, going by the two lines through its middle.
+fn is_blank<R: AsGlowRenderer>(renderer: &mut R, texture: &GlesTexture) -> Result<bool, R::Error> {
+    let (w, h) = (texture.size().w, texture.size().h);
+    let mut texture = texture.clone();
+    let target = renderer.bind(&mut texture)?;
+    let mut pixels = Vec::new();
+    for line in [
+        Rectangle::new((w / 2, 0).into(), (1, h).into()),
+        Rectangle::new((0, h / 2).into(), (w, 1).into()),
+    ] {
+        let mapping = renderer.copy_framebuffer(&target, line, Fourcc::Abgr8888)?;
+        pixels.extend_from_slice(renderer.map_texture(&mapping)?);
+    }
+    Ok(is_white(&pixels))
+}
+
+/// Not all of it has to be: the title bar and the outline may still be there.
+fn is_white(pixels: &[u8]) -> bool {
+    let white = |pixel: &&[u8]| pixel.iter().all(|color| *color > 245);
+    pixels.chunks_exact(4).filter(white).count() * 10 > pixels.len() / 4 * 9
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_white;
+
+    #[test]
+    fn only_a_plain_white_window_is_blank() {
+        let line = |white| {
+            [
+                [255; 4].repeat(white),
+                [23, 29, 37, 255].repeat(100 - white),
+            ]
+            .concat()
+        };
+        assert!(is_white(&line(100)));
+        assert!(is_white(&line(95)));
+        assert!(!is_white(&line(80)));
+        assert!(!is_white(&[255, 255, 255, 0].repeat(100)), "see-through");
+        assert!(!is_white(&[]));
+    }
 }

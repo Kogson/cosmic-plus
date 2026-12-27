@@ -1223,6 +1223,7 @@ impl Workspace {
             } => {
                 window.set_minimized(false);
                 if self.tiling_enabled {
+                    window.active_window().kept_picture().lock().unwrap().take(); // it slides back instead
                     let focus_stack = self.focus_stack.get(seat);
                     self.tiling_layer.remap(
                         window.clone(),

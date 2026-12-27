@@ -59,6 +59,8 @@ pub use self::grabs::*;
 pub const ANIMATION_DURATION: Duration = Duration::from_millis(200);
 pub const MINIMIZE_ANIMATION_DURATION: Duration = Duration::from_millis(320);
 const PULL_ANIMATION_DURATION: Duration = Duration::from_millis(450);
+/// For how long a window that came back may stay blank until everyone gets to see it.
+const BLANK_WINDOW_DURATION: Duration = Duration::from_secs(2);
 const OPEN_ANIMATION_DURATION: Duration = Duration::from_millis(200);
 const OPEN_ANIMATION_SIZE: f32 = 0.92;
 const SHAKE_ANIMATION_DURATION: Duration = Duration::from_millis(320);
@@ -122,6 +124,18 @@ impl Animation {
             Animation::Minimize { .. } | Animation::Whirl { .. } => MINIMIZE_ANIMATION_DURATION,
             Animation::Open { .. } => OPEN_ANIMATION_DURATION,
             Animation::Shake { .. } => SHAKE_ANIMATION_DURATION,
+        }
+    }
+
+    /// How long it may stay after its end.
+    fn waits(&self) -> Duration {
+        match self {
+            Animation::Whirl {
+                back: true,
+                picture,
+                ..
+            } if picture.is_needed() => BLANK_WINDOW_DURATION,
+            _ => Duration::ZERO,
         }
     }
 
@@ -730,17 +744,21 @@ impl FloatingLayout {
         back: bool,
     ) {
         // On its way in the other direction: turn around right where it is.
-        let done = match self.animations.get(&window) {
-            Some(anim @ Animation::Whirl { back: was_back, .. }) if *was_back != back => {
-                1.0 - anim.progress()
-            }
-            _ => 0.0,
+        let (done, picture) = match self.animations.get(&window) {
+            Some(
+                anim @ Animation::Whirl {
+                    back: was_back,
+                    picture,
+                    ..
+                },
+            ) if *was_back != back => (1.0 - anim.progress(), picture.clone().again()),
+            _ if back => (0.0, Picture::from_before(&window)),
+            _ => (0.0, Picture::of(&window)),
         };
-        let picture = if back {
-            Picture::default()
-        } else {
-            Picture::of(&window)
-        };
+        // Another tab may be in front when a stack comes back.
+        if !back && hole.is_some() && window.is_window() {
+            *window.active_window().kept_picture().lock().unwrap() = Some(picture.clone());
+        }
         let duration = match hole {
             Some(_) => PULL_ANIMATION_DURATION,
             None => MINIMIZE_ANIMATION_DURATION,
@@ -1535,7 +1553,7 @@ impl FloatingLayout {
     pub fn update_animation_state(&mut self) {
         let was_empty = self.animations.is_empty();
         self.animations
-            .retain(|_, anim| Instant::now().duration_since(*anim.start()) < anim.duration());
+            .retain(|_, anim| anim.start().elapsed() < anim.duration() + anim.waits());
         if self.animations.is_empty() != was_empty {
             self.dirty.store(true, Ordering::SeqCst);
         }
