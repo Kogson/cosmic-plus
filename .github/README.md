@@ -2,6 +2,10 @@
 
 Extras for the [COSMIC](https://system76.com/cosmic) desktop. You pick the parts you want, and nothing else gets installed.
 
+![A window is hidden and falls into its icon in the bar like into a black hole, then a click brings it back](../plus/docs/black-hole.gif)
+
+*Slowed down, so you can see it.*
+
 | Part | What you get |
 |---|---|
 | **HolyGlint** | A light that glints on the outlines of windows, the bar and popups. |
@@ -10,6 +14,8 @@ Extras for the [COSMIC](https://system76.com/cosmic) desktop. You pick the parts
 | **Bar buttons** | A folder for hidden icons with an arrow, and evenly spaced buttons. |
 
 The settings of the first three are in one app, **Cosmic Plus**. It only has pages for the parts you picked.
+
+![The Cosmic Plus app with its page for the animations](../plus/docs/app.png)
 
 > [!NOTE]
 > This is an early version for Pop!_OS 24.04. So far it runs on one PC (with Nvidia graphics), and the installer has been tried on a fresh system too.
