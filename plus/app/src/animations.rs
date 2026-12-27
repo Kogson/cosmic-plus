@@ -35,7 +35,7 @@ impl Page {
         };
         if problem.is_none() {
             problem = match holyglint::session() {
-                None => Some("This is normal COSMIC, which does not have these animations. To see them, log out and pick COSMIC HolyGlint on the login screen."),
+                None => Some("This is normal COSMIC, which does not have these animations. To see them, log out and pick COSMIC Plus on the login screen."),
                 // Linux adds that when the program was replaced while it runs.
                 Some(exe) if exe.to_string_lossy().ends_with(" (deleted)") => {
                     Some("The desktop was updated. Log out and in again, then these settings work.")

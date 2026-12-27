@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Launcher
+Name=Launcher (even spacing)
 Exec=@HOME@/.local/share/status-hub/bar-button "Launcher" com.system76.CosmicLauncher "cosmic-launcher" 12 0
 Icon=com.system76.CosmicLauncher
 Terminal=false

@@ -197,7 +197,7 @@ index 9a41037..79c6e0f 100644
      droplet => "droplet-symbolic.svg",
 diff --git a/src/bin/bar_button.rs b/src/bin/bar_button.rs
 new file mode 100644
-index 0000000..525233d
+index 0000000..c00ec8a
 --- /dev/null
 +++ b/src/bin/bar_button.rs
 @@ -0,0 +1,102 @@

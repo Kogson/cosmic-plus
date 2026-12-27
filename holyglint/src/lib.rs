@@ -146,16 +146,16 @@ impl Page {
         }
     }
 
-    pub fn new() -> (Self, Task<Message>) {
+    /// `login` is what the desktop with the light is called on the login screen.
+    pub fn new(login: &str) -> (Self, Task<Message>) {
         let (config, mut problem) = match cosmic_config::Config::new("com.system76.CosmicComp", 1) {
             Ok(config) => (Some(config), None),
             Err(err) => (None, Some(format!("Your settings can't be opened: {err}"))),
         };
         if problem.is_none() && session().is_none() {
-            problem = Some(
-                "This is normal COSMIC, which has no glint. To see your changes, log out and pick COSMIC HolyGlint on the login screen."
-                    .into(),
-            );
+            problem = Some(format!(
+                "This is normal COSMIC, which has no glint. To see your changes, log out and pick {login} on the login screen."
+            ));
         }
         let glint = config
             .as_ref()

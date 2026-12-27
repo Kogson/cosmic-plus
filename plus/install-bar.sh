@@ -1,21 +1,15 @@
 #!/bin/sh
-# Builds the bar's buttons and sets them up in your home folder. No sudo needed.
+# Installs the bar's buttons in your home folder. It builds them first, unless a ready-made download brought them along.
 set -eu
 cd "$(dirname "$(realpath "$0")")"
 
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-git -c advice.detachedHead=false clone --quiet --depth 1 --branch v1.6.0 https://github.com/marcelogomes90/cosmic-ext-applet-status-hub.git "$work/hub"
-[ "$(git -C "$work/hub" rev-parse HEAD)" = 2a0cb426179a7729b407b0f47e7f012ccb14274e ] || {
-	echo "Status Hub v1.6.0 is not what it was when the patch was made. Look at it before building it." >&2
-	exit 1
-}
-git -C "$work/hub" apply "$PWD/status-hub.patch"
-(cd "$work/hub" && CARGO_TARGET_DIR="$work/target" cargo build --release --locked --bin cosmic-ext-applet-status-hub --bin bar-button)
-
-install -Dm755 -t "$HOME/.local/share/status-hub" "$work/target/release/cosmic-ext-applet-status-hub" "$work/target/release/bar-button"
-mkdir -p "$HOME/.local/share/applications"
+hub=$HOME/.local/share/status-hub
+mkdir -p "$hub" "$HOME/.local/share/applications"
+if [ -n "${BUILT:-}" ]; then
+	install -m755 -t "$hub" "$BUILT/cosmic-ext-applet-status-hub" "$BUILT/bar-button"
+else
+	./build-bar.sh "$hub"
+fi
 for file in *.desktop; do
 	sed "s|@HOME@|$HOME|g" "$file" >"$HOME/.local/share/applications/$file"
 done
-echo "The buttons are ready. See plus/README.md for the bar's settings, then log in again."

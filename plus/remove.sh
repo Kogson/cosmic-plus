@@ -1,0 +1,83 @@
+#!/bin/sh
+# Removes parts of Cosmic Plus, for example: remove.sh animations bar. Or everything: remove.sh all. Settings stay.
+set -eu
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+app=$data/cosmic-plus
+desktop=${XDG_CONFIG_HOME:-$HOME/.config}/cosmic/com.system76.CosmicComp/v1
+login=${SESSIONS:-/usr/share/wayland-sessions}/cosmic-plus.desktop
+id=io.github.kogson.CosmicPlus
+
+has() { # has LIST PART
+	case " $1 " in *" $2 "*) ;; *) return 1 ;; esac
+}
+
+old=$(cat "$app/parts" 2>/dev/null | tr "\n" " ")
+[ -n "$old" ] || {
+	echo "Cosmic Plus is not installed." >&2
+	exit 1
+}
+picked=$*
+if [ $# = 0 ]; then
+	echo "Installed: $old"
+	printf 'Which of them should go? Their names, or "all": '
+	read -r picked || true
+fi
+[ "$picked" != all ] || picked=$old
+for part in $picked; do
+	has "$old" "$part" || {
+		echo "\"$part\" is not installed. Installed: $old" >&2
+		exit 1
+	}
+done
+[ -n "$picked" ] || {
+	echo "Nothing picked, nothing removed."
+	exit 0
+}
+parts=
+for part in $old; do
+	has "$picked" "$part" || parts="$parts $part"
+done
+
+if has "$picked" kosmicplayer; then
+	"$HOME/.local/share/kosmicplayer/remove.sh"
+	rm -f "$data/applications/$id.Player.desktop"
+fi
+if has "$picked" bar; then
+	hub=$HOME/.local/share/status-hub
+	rm -f "$hub/bar-button" "$hub/cosmic-ext-applet-status-hub" "$data/applications/$id.Launcher.desktop" \
+		"$data/applications/$id.Player.desktop" \
+		"$data/applications/io.github.marcelogomes90.cosmic-ext-applet-status-hub.desktop"
+	rmdir "$hub" 2>/dev/null || true
+fi
+if has "$parts" holyglint || has "$parts" animations; then
+	# Both are in the same program, so what goes is switched off in it.
+	for part in glint:holyglint animations:animations; do
+		file=$desktop/${part%:*}
+		if has "$picked" "${part#*:}"; then
+			sed "s/enabled: *[a-z]*/enabled: false/" "$file" >"$file.new"
+			mv "$file.new" "$file"
+		fi
+	done
+elif [ -d "$app/session" ]; then
+	rm -rf "$app/session"
+	if [ -e "$login" ]; then
+		# The login entry still points here.
+		mkdir "$app/session"
+		printf '#!/bin/sh\nexec /usr/bin/start-cosmic\n' >"$app/session/start"
+		chmod +x "$app/session/start"
+		echo "COSMIC Plus on the login screen starts normal COSMIC from now on. To take it off there:"
+		echo "  sudo rm $login"
+	fi
+fi
+
+if [ -z "$parts" ] || [ "$parts" = " bar" ]; then # nothing left that has a page
+	rm -f "$app/cosmic-plus" "$data/applications/$id.desktop" "$data/icons/hicolor/scalable/apps/$id.svg"
+fi
+if [ -n "$parts" ]; then
+	printf '%s\n' $parts >"$app/parts"
+	echo "Removed: $picked. Still here:$parts"
+else
+	rm -f "$app/parts" "$app/remove.sh"
+	rmdir "$app" 2>/dev/null || true
+	echo "Cosmic Plus is removed."
+fi

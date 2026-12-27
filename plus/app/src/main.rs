@@ -106,7 +106,7 @@ impl Application for App {
                 .data(part);
         }
         parts.activate_position(0);
-        let (holyglint, wallpaper) = holyglint::Page::new();
+        let (holyglint, wallpaper) = holyglint::Page::new("COSMIC Plus");
         let mut app = Self {
             core,
             parts,

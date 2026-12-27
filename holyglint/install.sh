@@ -8,24 +8,24 @@ DEST=${DEST:-$DATA/holyglint}
 installed=$(dpkg-query -W -f '${Version}' cosmic-comp)
 base=$(cat "$REPO/holyglint/based-on")
 if [ "${installed##*~}" != "$base" ]; then
-    echo "This HolyGlint is made for cosmic-comp $base, but yours is ${installed##*~}." >&2
-    echo "Get a HolyGlint version that matches, otherwise parts of your desktop may not work together." >&2
+    echo "This version is made for cosmic-comp $base, but yours is ${installed##*~}." >&2
+    echo "Get one that matches, otherwise parts of your desktop may not work together." >&2
     exit 1
 fi
 
 cd "$REPO"
-# One after the other: built together, the app would switch on features in the display program that COSMIC leaves off.
-cargo build --release --locked -p cosmic-comp
-# Cosmic Plus has its own app and installer.
-[ -n "${COSMIC_PLUS:-}" ] || cargo build --release --locked -p holyglint
-
-built=${CARGO_TARGET_DIR:-target}/release
+built=${BUILT:-${CARGO_TARGET_DIR:-target}/release} # BUILT: the programs of a ready-made download
+if [ -z "${BUILT:-}" ]; then
+    # One after the other: built together, the app would switch on features in the display program that COSMIC leaves off.
+    cargo build --release --locked -p cosmic-comp
+    [ -n "${COSMIC_PLUS:-}" ] || cargo build --release --locked -p holyglint
+fi
 mkdir -p "$DEST" "$DATA/applications"
 install -m755 "$built/cosmic-comp" holyglint/session/start holyglint/session/comp "$DEST/"
 echo "$installed" > "$DEST/built-for"
-sed "s|@DIR@|$DEST|" holyglint/session/holyglint.desktop > "$DEST/holyglint.desktop"
-[ -z "${COSMIC_PLUS:-}" ] || exit 0
+[ -z "${COSMIC_PLUS:-}" ] || exit 0 # it has its own app and login entry
 
+sed "s|@DIR@|$DEST|" holyglint/session/holyglint.desktop > "$DEST/holyglint.desktop"
 install -m755 "$built/holyglint" "$DEST/"
 sed "s|@DIR@|$DEST|" holyglint/data/io.github.kogson.HolyGlint.desktop > "$DATA/applications/io.github.kogson.HolyGlint.desktop"
 install -Dm644 -t "$DATA/icons/hicolor/scalable/apps" holyglint/data/io.github.kogson.HolyGlint.svg

@@ -36,7 +36,7 @@ impl Application for App {
     }
 
     fn init(core: Core, (): ()) -> (Self, Task<Message>) {
-        let (page, wallpaper) = Page::new();
+        let (page, wallpaper) = Page::new("COSMIC HolyGlint");
         let mut app = Self { core, page };
         app.set_header_title("HolyGlint".into());
         let title = match app.core.main_window_id() {
