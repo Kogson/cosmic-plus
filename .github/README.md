@@ -12,10 +12,13 @@ Extras for the [COSMIC](https://system76.com/cosmic) desktop. You pick the parts
 | **Animations** | Hidden windows fall into their icon like into a black hole, closed ones vanish in a whirl, new ones pop up, and the bar's popups slide. |
 | **KosmicPlayer** | A media popup for the bar, with live YouTube video. |
 | **Bar buttons** | A folder for hidden icons with an arrow, and evenly spaced buttons. |
+| **Taskbar** | One floating bar at the bottom instead of COSMIC's two, with the bar buttons in it. It hides behind windows. |
 
 The settings of the first three are in one app, **Cosmic Plus**. It only has pages for the parts you picked.
 
 ![The Cosmic Plus app with its page for the animations](../plus/docs/app.png)
+
+![The taskbar, with KosmicPlayer open above its button](../plus/docs/taskbar.png)
 
 > [!NOTE]
 > This is an early version for Pop!_OS 24.04. So far it runs on one PC (with Nvidia graphics), and the installer has been tried on a fresh system too.
@@ -30,15 +33,16 @@ cosmic-plus/install.sh
 
 It asks which parts you want. Everything goes into your home folder, and you can delete the download afterwards. Run a newer download the same way to update or to add parts. What you already have stays.
 
-You can also name the parts right away: `cosmic-plus/install.sh animations kosmicplayer`. The names are `holyglint`, `animations`, `kosmicplayer` and `bar`.
+You can also name the parts right away: `cosmic-plus/install.sh animations kosmicplayer`. The names are `holyglint`, `animations`, `kosmicplayer`, `bar` and `taskbar`.
 
 - **HolyGlint and Animations** need their own version of COSMIC's display program, [cosmic-comp](https://github.com/pop-os/cosmic-comp). It becomes a second choice on the login screen, **COSMIC Plus**, and your normal COSMIC stays as it is. The installer prints the one command that needs `sudo` for that. If you pick only one of the two, the other one is switched off.
 - **KosmicPlayer** needs a few packages, and the installer tells you which. For YouTube's picture, your browser also needs [its extension](https://github.com/Kogson/KosmicPlayer#youtubes-picture).
+- **Taskbar** replaces your bars right away, in the colors of your theme and in a size that fits your screen. The installer saves your old ones first, and removing the part brings them back. An update leaves the taskbar the way you changed it.
 - **Only HolyGlint?** It has [its own app and page](https://github.com/Kogson/holyglint), and the installer takes you there.
 
 ### Buttons for the bar
 
-Open COSMIC's settings, go to Desktop > Panel > Applets and click "Add applet":
+The taskbar has them already. For your own bar, open COSMIC's settings, go to Desktop > Panel > Applets and click "Add applet":
 
 | Button | From | What it is |
 |---|---|---|
@@ -56,7 +60,7 @@ When COSMIC's display program gets an update, COSMIC Plus on the login screen st
 ~/.local/share/cosmic-plus/remove.sh
 ```
 
-It asks which parts should go, or takes `all`. Your settings stay in `~/.config/cosmic`.
+It asks which parts should go, or takes `all`. Your settings stay in `~/.config/cosmic`. Without the taskbar, your bars are the way they were before you installed it.
 
 ## Build it yourself
 

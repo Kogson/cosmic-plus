@@ -100,7 +100,37 @@ if "$share/cosmic-plus/remove.sh" animations >/dev/null 2>&1; then echo "removed
 rm "$SESSIONS/cosmic-plus.desktop"; remove all
 is "nothing left once the login entry is gone" "$(left)" ""
 
-for part in "animations" "kosmicplayer" "bar" "holyglint bar" "holyglint animations kosmicplayer bar"; do
+# The taskbar: with its buttons, fitting the screen and the hardware, and the old bars come back.
+panel=com.system76.CosmicPanel.Panel/v1
+export HARDWARE=$work/hardware; mkdir -p "$HARDWARE/bluetooth/hci0"
+screens() { tool cosmic-randr "printf 'output \"DP-1\" enabled=#true {\n  scale $2\n  transform \"$3\"\n    mode 800 600 60000\n    mode $1 60000 current=#true\n}\noutput \"DP-2\" enabled=#false {\n  scale 1.00\n  mode 640 480 60000 current=#true\n}\n'"; }
+screens "2560 1440" 1.00 normal
+new_home; mkdir -p "$HOME/.config/cosmic/$panel"; echo Left >"$HOME/.config/cosmic/$panel/anchor"; echo mine >"$HOME/.config/cosmic/$panel/name"
+before=$(cd "$HOME/.config" && grep -r . . | sort)
+echo 5 | install
+is "taskbar brings its buttons" "$(tr '\n' ' ' <"$share/cosmic-plus/parts")" "bar taskbar "
+bar=$HOME/.config/cosmic/$panel
+is "one bar at the bottom" "$(cat "$bar/anchor" "$bar/size" "$bar/../../com.system76.CosmicPanel/v1/entries")" "BottomL[\"Panel\"]"
+is "other settings stay" "$(cat "$bar/name")" "mine"
+is "Bluetooth but no battery" "$(grep -c Bluetooth "$bar/plugins_wings") $(grep -c Battery "$bar/plugins_wings")" "1 0"
+echo Top >"$bar/anchor"; install taskbar
+is "an update keeps changes" "$(cat "$bar/anchor")" "Top"
+remove bar
+is "the old bar is back" "$(cd "$HOME/.config" && grep -r . . | sort)" "$before"
+is "nothing left of the taskbar" "$(left)" ""
+mkdir -p "$HARDWARE/power_supply/BAT0"; rm -r "$HARDWARE/bluetooth"
+for screen in "1366 768:1.00:normal:S" "3840 2160:2.00:normal:L" "3840 2160:2.50:normal:S" "2560 1440:1.00:90:S"; do
+	IFS=: read -r mode scale turn size <<<"$screen"
+	new_home; screens "$mode" "$scale" "$turn"; mkdir -p "$desktop"; echo '(layout: "us,de")' >"$desktop/xkb_config"; install taskbar; bar=$HOME/.config/cosmic/$panel
+	is "size for $screen" "$(cat "$bar/size")" "$size"
+done
+is "a button for two keyboard languages" "$(grep -c InputSources "$bar/plugins_wings")" "1"
+is "battery but no Bluetooth" "$(grep -c Bluetooth "$bar/plugins_wings") $(grep -c Battery "$bar/plugins_wings")" "0 1"
+tool cosmic-randr 'exit 1'; new_home; install taskbar
+is "no button for one keyboard language" "$(grep -c InputSources "$HOME/.config/cosmic/$panel/plugins_wings")" "0"
+is "size for an unknown screen" "$(cat "$HOME/.config/cosmic/$panel/size")" "S"
+
+for part in "animations" "kosmicplayer" "bar" "taskbar" "holyglint bar" "holyglint animations kosmicplayer bar taskbar"; do
 	new_home; install $part; remove all
 	is "nothing left of $part" "$(left)" ""
 done
@@ -111,7 +141,7 @@ tar x -C "$work" -f "$HOME/out.d/cosmic-plus.tar.xz"
 (cd "$HOME/out.d" && sha256sum --quiet -c cosmic-plus.tar.xz.sha256)
 download=$work/cosmic-plus
 tool cargo 'echo "cargo was used" >>"$HOME/log"; exit 1'; tool git 'exit 1'
-for part in "kosmicplayer" "holyglint animations kosmicplayer bar"; do
+for part in "kosmicplayer" "holyglint animations kosmicplayer bar taskbar"; do
 	new_home; (cd / && "$download/install.sh" $part) >"$HOME/out" 2>&1 || { cat "$HOME/out"; exit 1; }
 	is "download: $part" "$(tr '\n' ' ' <"$share/cosmic-plus/parts")$(grep -c "cargo was" "$HOME/log")" "$part 0"
 done

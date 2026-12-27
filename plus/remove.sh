@@ -23,6 +23,7 @@ if [ $# = 0 ]; then
 	read -r picked || true
 fi
 [ "$picked" != all ] || picked=$old
+if has "$old" taskbar && has "$picked" bar && ! has "$picked" taskbar; then picked="$picked taskbar"; fi # it needs them
 for part in $picked; do
 	has "$old" "$part" || {
 		echo "\"$part\" is not installed. Installed: $old" >&2
@@ -41,6 +42,22 @@ done
 if has "$picked" kosmicplayer; then
 	"$HOME/.local/share/kosmicplayer/remove.sh"
 	rm -f "$data/applications/$id.Player.desktop"
+fi
+if has "$picked" taskbar; then
+	# The bars from before. What was not set back then goes, so that COSMIC's own setting counts again.
+	cosmic=${XDG_CONFIG_HOME:-$HOME/.config}/cosmic
+	for name in com.system76.CosmicPanelButton com.system76.CosmicPanel.Panel com.system76.CosmicPanel; do
+		mkdir -p "$cosmic/$name/v1"
+		for file in "$cosmic/$name/v1"/*; do
+			[ -e "$app/old-bar/$name/v1/${file##*/}" ] || rm -f "$file"
+		done
+		for file in "$app/old-bar/$name/v1"/*; do
+			[ -e "$file" ] || continue
+			cp "$file" "$cosmic/$name/v1/.new"
+			mv "$cosmic/$name/v1/.new" "$cosmic/$name/v1/${file##*/}"
+		done
+	done
+	rm -rf "$app/old-bar"
 fi
 if has "$picked" bar; then
 	hub=$HOME/.local/share/status-hub
@@ -76,7 +93,7 @@ elif [ -d "$app/session" ]; then
 	fi
 fi
 
-if [ -z "$parts" ] || [ "$parts" = " bar" ]; then # nothing left that has a page
+if ! has "$parts" holyglint && ! has "$parts" animations && ! has "$parts" kosmicplayer; then # nothing left that has a page
 	rm -f "$app/cosmic-plus" "$data/applications/$id.desktop" "$data/icons/hicolor/scalable/apps/$id.svg"
 fi
 if [ -n "$parts" ]; then

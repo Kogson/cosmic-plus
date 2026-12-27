@@ -1,0 +1,16 @@
+Some(([
+    "io.github.kogson.CosmicPlus.Launcher",
+    "com.system76.CosmicPanelWorkspacesButton",
+    "com.system76.CosmicPanelAppButton",
+], [
+    "io.github.kogson.CosmicPlus.Player",
+    "io.github.marcelogomes90.cosmic-ext-applet-status-hub",
+    "com.system76.CosmicAppletInputSources",
+    "com.system76.CosmicAppletAudio",
+    "com.system76.CosmicAppletBluetooth",
+    "com.system76.CosmicAppletNetwork",
+    "com.system76.CosmicAppletBattery",
+    "com.system76.CosmicAppletNotifications",
+    "com.system76.CosmicAppletTime",
+    "com.system76.CosmicAppletPower",
+]))

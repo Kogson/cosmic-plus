@@ -43,6 +43,17 @@ Asked for on the same day, before the first release.
 - The installer checks the COSMIC version and the packages before it changes anything.
 - The bar's buttons are added in COSMIC's settings. The bar settings of one particular PC are not in here anymore.
 
+## The taskbar
+
+Approved on 2026-12-27 as a fifth optional part.
+
+- One floating bar at the bottom instead of COSMIC's two: launcher, workspaces and apps, then the open apps, then the
+  player, the hub, status icons, clock and power. It hides when a window covers it.
+- It takes the colors of people's own theme. Pinned apps, wallpaper and fonts are not part of it.
+- The bar buttons come with it. Taking those away takes the taskbar away too.
+- The old bars are saved in `~/.local/share/cosmic-plus/old-bar` and come back when it is removed.
+- Not a page in the app: size, position and icons can be changed in COSMIC's settings.
+
 ## Approaches
 
 1. **Both apps become a library with a page, used by their own small app and by Cosmic Plus (chosen).** One copy of

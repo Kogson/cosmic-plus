@@ -29,9 +29,11 @@ else
 		  2  Animations    hidden windows fall into a black hole, bar popups slide$(mark animations)
 		  3  KosmicPlayer  a media popup for the bar, with live YouTube video$(mark kosmicplayer)
 		  4  Bar buttons   a folder for hidden icons with an arrow, narrower buttons for even spacing$(mark bar)
+		  5  Taskbar       one floating bar at the bottom instead of COSMIC's two, with 4 in it$(mark taskbar)
 
 		1 and 2 need their own version of COSMIC's display program. It becomes a second choice on the login
 		screen, called COSMIC Plus. Your normal COSMIC stays as it is.
+		5 saves your bars first, and removing it brings them back.
 
 	END
 	printf 'Numbers of the parts, for example 2 3: '
@@ -43,13 +45,14 @@ else
 		2) picked="$picked animations" ;;
 		3) picked="$picked kosmicplayer" ;;
 		4) picked="$picked bar" ;;
+		5) picked="$picked taskbar" ;;
 		*) picked="$picked $number" ;;
 		esac
 	done
 fi
 for part in $picked; do
-	has "holyglint animations kosmicplayer bar" "$part" || {
-		echo "There is no part called \"$part\". The parts are: holyglint animations kosmicplayer bar" >&2
+	has "holyglint animations kosmicplayer bar taskbar" "$part" || {
+		echo "There is no part called \"$part\". The parts are: holyglint animations kosmicplayer bar taskbar" >&2
 		exit 1
 	}
 done
@@ -57,8 +60,9 @@ done
 	echo "Nothing picked, nothing installed."
 	exit 0
 }
+if has "$picked" taskbar; then picked="$picked bar"; fi # its buttons
 parts=
-for part in holyglint animations kosmicplayer bar; do
+for part in holyglint animations kosmicplayer bar taskbar; do
 	if has "$old $picked" "$part"; then parts="$parts $part"; fi
 done
 
@@ -115,6 +119,8 @@ if has "$parts" bar; then
 	# Its button for the player is no use without the player.
 	has "$parts" kosmicplayer || rm -f "$data/applications/$id.CosmicPlus.Player.desktop"
 fi
+# Only when it is new, so that an update keeps what you changed on it.
+if has "$parts" taskbar && ! has "$old" taskbar; then plus/install-taskbar.sh "$app/old-bar"; fi
 
 mkdir -p "$app" "$data/applications"
 if ! $own_window; then
@@ -150,5 +156,5 @@ if has "$parts" holyglint || has "$parts" animations; then
 fi
 if has "$parts" kosmicplayer; then buttons="KosmicPlayer Button"; else buttons=; fi
 if has "$parts" bar; then buttons="${buttons:+$buttons, }Status Hub and the ones with \"even spacing\""; fi
-[ -z "$buttons" ] || echo "Add the bar's buttons in COSMIC's settings, Desktop > Panel > Applets: $buttons"
+[ -z "$buttons" ] || has "$parts" taskbar || echo "Add the bar's buttons in COSMIC's settings, Desktop > Panel > Applets: $buttons"
 echo "To remove something: $app/remove.sh"
