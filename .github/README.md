@@ -86,6 +86,10 @@ Please report problems [here](https://github.com/Kogson/holyglint/issues), not t
 - The light can only be moved with the mouse.
 - Popups only get a glint if they tell COSMIC about their rounded corners.
 
+## With Kosmic
+
+HolyGlint is also a part of [Kosmic](https://github.com/Kogson/Kosmic), together with other apps for COSMIC. Its menu there is the same one. If you have Kosmic, add HolyGlint with `kosmic/install.sh holyglint` instead of installing it from here.
+
 ## Remove
 
 Log in to normal COSMIC first, then:
@@ -102,7 +106,8 @@ rm -rf ~/.config/cosmic/io.github.kogson.HolyGlint ~/.config/cosmic/com.system76
 
 | Where | What |
 |---|---|
-| `holyglint/src/` | the app |
+| `holyglint/src/lib.rs` | the menu, which Kosmic shows too |
+| `holyglint/src/main.rs` | its own window |
 | `holyglint/session/` | the login entry, and the fallback to normal COSMIC |
 | `holyglint/test/` | [tests](../holyglint/test/README.md) that run in a sealed window |
 | `holyglint/docs/design.md` | what was decided, and why |
