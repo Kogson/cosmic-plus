@@ -119,8 +119,7 @@ pub fn popup_edge(
 pub fn layer_edge(layer: &LayerSurface) -> Option<Edge> {
     match layer.namespace() {
         _ if !ANIMATIONS.read().popups => None,
-        "app-library" => Some(Edge::Bottom), // right above the bar
-        "launcher" => Some(Edge::Top),
+        "app-library" | "launcher" => Some(Edge::Top),
         _ => None,
     }
 }
