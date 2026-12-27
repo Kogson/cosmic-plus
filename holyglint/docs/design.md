@@ -5,7 +5,7 @@
 **Approaches:** (1) COSMIC first, own build of its display program plus a settings app: **picked**, because it already worked. (2) A KDE or Hyprland plugin: real plugin systems, but from scratch. (3) Propose it to System76: they decide if and when. Could still follow later.
 
 **Goals:** a small COSMIC app that changes the glint live, without logging out:
-glint on/off, preset, color (white or custom), brightness, length, reflection, light position (drag a dot on a little screen), show on windows / bar / popups.
+glint on/off, color, brightness, length, reflection, light position (drag a dot on a little screen, or two sliders), show on windows / bar / popups.
 
 **Rules**
 - Broken or hand-edited settings never crash the desktop or produce garbage: values are limited to their range.
@@ -15,6 +15,19 @@ glint on/off, preset, color (white or custom), brightness, length, reflection, l
 - Center lines in the preview are an option, off by default, to help place the light. While they are on, the light jumps onto a line that is closer than 8 pixels. The app keeps this in its own settings, because the display program has no use for it.
 - Bar outline: COSMIC can only outline a floating bar all around or not at all. HolyGlint can draw one that is open at the bottom, in the color of the active window's outline. Off by default, and meant for bars whose own outline is off.
 
-**Not now:** packages, other desktops, animated light, per-window rules, moving the light without a mouse.
+**Menu:** fully manual, so there are no presets, only a Reset to the defaults. It can be undone until something else is changed, because a look made by hand is gone otherwise.
+- All options are above the preview. The preview always stays in view at the bottom, so every change can be seen.
+- Compact enough that nothing scrolls at the normal window size. Only the options scroll, and only in a window that is too small for them.
+- Colors are RGB only. COSMIC's own picker can't leave out its Hex tab, so the menu gets its own.
+
+**Order of the new menu**, each step is tried out before the next one:
+1. Compact menu: no presets, preview at the bottom, Reset, sliders for the light.
+2. Color picker: a color field with a hue strip, and R, G and B as numbers from 0 to 255. Replaces White/Custom and COSMIC's picker.
+3. Pick from screen: takes any color that is on the screen right now. A magnifier at the top left of the cursor shows the live pixels and the color under it, and moves to another side where it would not fit. A click takes the color, Esc cancels. The app captures the screen itself, which COSMIC allows for apps that are not sandboxed.
+4. More options: softness, length and color of the reflection, color and fade of the bar outline, and own looks. Windows, bar and popups follow "Everywhere" until they get their own look. All of them still share one light, and settings saved by older versions keep working. The display program has to learn these, so they need a new login.
+
+After that comes the preview itself, and Kosmic takes over the new version at the very end.
+
+**Not now:** packages, other desktops, animated light, a second light, per-window rules.
 
 **Details:** settings are one key (`glint`) next to COSMIC's own display settings, because those already reach the display program live. The app is a workspace member of the cosmic-comp source, so both use one settings type.

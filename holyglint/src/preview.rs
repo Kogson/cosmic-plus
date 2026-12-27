@@ -22,24 +22,22 @@ const MARGIN: f32 = 12.0;
 /// How close to a center line the dot jumps onto it, in pixels
 const SNAP: f32 = 8.0;
 
-// shortcut: only the mouse can move the light, add two sliders before publishing the app for everyone
 pub fn view(
     glint: GlintConfig,
     center_lines: bool,
     wallpaper: Option<Handle>,
 ) -> Element<'static, Message> {
-    let height = Length::Fixed(260.0);
     // Canvases draw pictures on top of everything else, so the wallpaper needs its own one below.
     cosmic::iced::widget::stack![
         Canvas::new(Backdrop(wallpaper))
             .width(Length::Fill)
-            .height(height),
+            .height(Length::Fill),
         Canvas::new(Preview {
             glint,
             center_lines
         })
         .width(Length::Fill)
-        .height(height),
+        .height(Length::Fill),
     ]
     .into()
 }

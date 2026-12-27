@@ -21,7 +21,6 @@ use cosmic::{
         self,
         color_picker::{ColorPickerModel, ColorPickerUpdate, color_button},
         image::Handle,
-        settings,
     },
 };
 use cosmic_comp_config::{CosmicCompConfig, glint::GlintConfig};
@@ -30,17 +29,13 @@ pub const APP_ID: &str = "io.github.kogson.HolyGlint";
 /// The display program's settings
 const COMP: &str = "com.system76.CosmicComp";
 const WHITE: [f32; 3] = [1.0; 3];
-/// Name, color, brightness, length, reflection
-const PRESETS: [(&str, [f32; 3], f32, f32, f32); 4] = [
-    ("Holy White", WHITE, 1.0, 1.0, 0.5),
-    ("Soft", WHITE, 0.55, 1.8, 0.35),
-    ("Gold", [1.0, 0.8, 0.35], 1.0, 1.2, 0.5),
-    ("Neon", [1.0, 0.25, 0.85], 1.0, 1.5, 1.0),
-];
+/// Two options fit next to each other from this width on
+const WIDE: f32 = 560.0;
 
 #[derive(Debug, Clone)]
 pub enum Message {
     Set(GlintConfig),
+    Reset,
     CenterLines(bool),
     White,
     ShowPicker(bool),
@@ -56,6 +51,8 @@ pub struct Page {
     /// `None` when the settings folder can't be used
     config: Option<cosmic_config::Config>,
     glint: GlintConfig,
+    /// What Reset replaced, until something else is changed
+    before_reset: Option<GlintConfig>,
     /// Lines through the middle of the preview
     center_lines: bool,
     picker: ColorPickerModel,
@@ -75,26 +72,6 @@ fn own_config() -> Result<cosmic_config::Config, cosmic_config::Error> {
 
 fn picker(color: [f32; 3]) -> ColorPickerModel {
     ColorPickerModel::new("Hex", "RGB", None, Some(Color::from(color)))
-}
-
-fn with_preset(glint: GlintConfig, index: usize) -> GlintConfig {
-    // the entry after the last preset is "Custom", which changes nothing
-    let Some(&(_, color, brightness, length, reflection)) = PRESETS.get(index) else {
-        return glint;
-    };
-    GlintConfig {
-        color,
-        brightness,
-        length,
-        reflection,
-        ..glint
-    }
-}
-
-fn preset_of(glint: &GlintConfig) -> usize {
-    (0..PRESETS.len())
-        .find(|&index| with_preset(*glint, index) == *glint)
-        .unwrap_or(PRESETS.len())
 }
 
 fn draws_glint(exe: &Path) -> bool {
@@ -117,6 +94,7 @@ pub fn session() -> Option<PathBuf> {
 impl Page {
     /// Saves at most every 50 ms, so dragging a slider stays smooth.
     fn change(&mut self, glint: GlintConfig) -> Task<Message> {
+        self.before_reset = None;
         self.glint = glint;
         if std::mem::replace(&mut self.save_pending, true) {
             return Task::none();
@@ -169,6 +147,7 @@ impl Page {
         let mut page = Self {
             config,
             glint,
+            before_reset: None,
             center_lines: own_config()
                 .and_then(|config| config.get(CENTER_LINES))
                 .unwrap_or(false),
@@ -191,6 +170,15 @@ impl Page {
                     self.show_picker = false;
                 }
                 self.change(glint)
+            }
+            Message::Reset => {
+                let before = self.glint;
+                let task = self.update(Message::Set(GlintConfig {
+                    enabled: before.enabled,
+                    ..Default::default()
+                }));
+                self.before_reset = Some(before);
+                task
             }
             Message::CenterLines(on) => {
                 self.center_lines = on;
@@ -247,6 +235,9 @@ impl Page {
                     if glint.color != self.glint.color {
                         self.picker = picker(glint.color);
                     }
+                    if glint != self.glint {
+                        self.before_reset = None;
+                    }
                     self.glint = glint;
                 }
                 Task::none()
@@ -276,39 +267,80 @@ impl Page {
     }
 
     pub fn view(&self) -> Element<'_, Message> {
+        let space = cosmic::theme::spacing();
+        // The options get the height they need, and the preview the rest, but always enough to be useful.
+        widget::responsive(move |size| {
+            let preview = (size.height * 0.4).min(260.0);
+            let options = widget::column::with_capacity(2)
+                .push_maybe(
+                    self.problem
+                        .as_ref()
+                        .map(|text| widget::warning(text.as_str())),
+                )
+                .push(self.options(size.width >= WIDE))
+                .spacing(space.space_xs);
+            widget::column::with_capacity(2)
+                .push(
+                    widget::container(widget::scrollable(options))
+                        .max_height(size.height - preview),
+                )
+                .push(preview::view(
+                    self.glint,
+                    self.center_lines,
+                    self.wallpaper.clone(),
+                ))
+                .padding([0, space.space_m])
+                .into()
+        })
+        .into()
+    }
+
+    fn options(&self, wide: bool) -> Element<'_, Message> {
         let glint = self.glint;
         let space = cosmic::theme::spacing();
-        let toggle = move |set: fn(&mut GlintConfig, bool)| {
-            move |on| {
+        let option = move |label, control: Element<'static, Message>| {
+            widget::row::with_capacity(2)
+                .push(widget::text::body(label).width(Length::Fill))
+                .push(control)
+                .align_y(Alignment::Center)
+                .width(Length::Fill)
+        };
+        let toggler = move |on, set: fn(&mut GlintConfig, bool)| {
+            widget::toggler(on).on_toggle(move |on| {
                 let mut glint = glint;
                 set(&mut glint, on);
                 Message::Set(glint)
-            }
+            })
         };
+        let toggle = move |label, on, set| option(label, toggler(on, set).into());
         let slider = move |label, range, value: f32, set: fn(&mut GlintConfig, f32)| {
-            settings::item(
-                label,
-                widget::row::with_capacity(2)
-                    .push(
-                        widget::slider(range, value, move |value| {
-                            let mut glint = glint;
-                            set(&mut glint, value);
-                            Message::Set(glint)
-                        })
-                        .step(0.01)
-                        .width(Length::Fixed(220.0)),
-                    )
-                    .push(
-                        widget::text::body(format!("{:.0} %", value * 100.0))
-                            .width(Length::Fixed(52.0)),
-                    )
-                    .align_y(Alignment::Center)
-                    .spacing(space.space_xs),
-            )
+            widget::row::with_capacity(3)
+                .push(widget::text::body(label).width(Length::Fixed(80.0)))
+                .push(
+                    widget::slider(range, value, move |value| {
+                        let mut glint = glint;
+                        set(&mut glint, value);
+                        Message::Set(glint)
+                    })
+                    .step(0.01),
+                )
+                .push(
+                    widget::text::body(format!("{:.0} %", value * 100.0))
+                        .align_x(Alignment::End)
+                        .width(Length::Fixed(48.0)),
+                )
+                .align_y(Alignment::Center)
+                .spacing(space.space_xxs)
+                .width(Length::Fill)
         };
 
+        let reset = match self.before_reset {
+            Some(before) => widget::button::text("Undo reset").on_press(Message::Set(before)),
+            None => widget::button::text("Reset").on_press(Message::Reset),
+        };
         let custom = self.show_picker || glint.color != WHITE;
-        let color = widget::row::with_capacity(3)
+        let color = widget::row::with_capacity(4)
+            .push(widget::text::body("Color").width(Length::Fill))
             .push(widget::radio("White", false, Some(custom), |_| {
                 Message::White
             }))
@@ -325,80 +357,85 @@ impl Page {
             )
             .align_y(Alignment::Center)
             .spacing(space.space_s);
+        let bar_outline = widget::tooltip(
+            toggle("Bar outline", glint.bar_outline, |g, on| g.bar_outline = on),
+            widget::text::body("Open at the bottom, for bars without their own outline"),
+            widget::tooltip::Position::Top,
+        );
 
-        let names: Vec<&'static str> = PRESETS.iter().map(|p| p.0).chain(["Custom"]).collect();
-        let look = settings::section()
+        let pairs: [[Element<'_, Message>; 2]; 5] = [
+            [
+                slider("Brightness", 0.0..=1.0, glint.brightness, |g, v| {
+                    g.brightness = v
+                })
+                .into(),
+                slider("Length", GlintConfig::LENGTH, glint.length, |g, v| {
+                    g.length = v
+                })
+                .into(),
+            ],
+            [
+                slider("Reflection", 0.0..=1.0, glint.reflection, |g, v| {
+                    g.reflection = v
+                })
+                .into(),
+                option(
+                    "Center lines",
+                    widget::toggler(self.center_lines)
+                        .on_toggle(Message::CenterLines)
+                        .into(),
+                )
+                .into(),
+            ],
+            [
+                slider("Light X", 0.0..=1.0, glint.light[0], |g, v| g.light[0] = v).into(),
+                slider("Light Y", 0.0..=1.0, glint.light[1], |g, v| g.light[1] = v).into(),
+            ],
+            [
+                toggle("Windows", glint.windows, |g, on| g.windows = on).into(),
+                toggle("Popups and menus", glint.popups, |g, on| g.popups = on).into(),
+            ],
+            [
+                toggle("Bar", glint.bar, |g, on| g.bar = on).into(),
+                bar_outline.into(),
+            ],
+        ];
+
+        let mut list = widget::list_column()
+            .list_item_padding([space.space_xxs / 2, space.space_s])
             .add(
-                settings::item::builder("Glint")
-                    .toggler(glint.enabled, toggle(|g, on| g.enabled = on)),
+                widget::row::with_capacity(3)
+                    .push(widget::text::body("Glint").width(Length::Fill))
+                    .push(reset)
+                    .push(toggler(glint.enabled, |g, on| g.enabled = on))
+                    .align_y(Alignment::Center)
+                    .spacing(space.space_m),
             )
-            .add(settings::item(
-                "Preset",
-                widget::dropdown(names, Some(preset_of(&glint)), move |index| {
-                    Message::Set(with_preset(glint, index))
-                }),
-            ))
-            .add(settings::item("Color", color))
-            .add_maybe(self.show_picker.then(|| {
+            .add(color);
+        if self.show_picker {
+            list = list.add(
                 widget::container(self.picker.builder(Message::Picker).build(
                     "Recent colors",
                     "Copy",
                     "Copied",
                 ))
-                .center_x(Length::Fill)
-            }))
-            .add(slider("Brightness", 0.0..=1.0, glint.brightness, |g, v| {
-                g.brightness = v
-            }))
-            .add(slider(
-                "Length",
-                GlintConfig::LENGTH,
-                glint.length,
-                |g, v| g.length = v,
-            ))
-            .add(slider("Reflection", 0.0..=1.0, glint.reflection, |g, v| {
-                g.reflection = v
-            }));
-
-        let light = settings::section()
-            .title("Light")
-            .add(preview::view(
-                glint,
-                self.center_lines,
-                self.wallpaper.clone(),
-            ))
-            .add(
-                settings::item::builder("Center lines")
-                    .toggler(self.center_lines, Message::CenterLines),
+                .center_x(Length::Fill),
             );
-
-        let places = settings::section()
-            .title("Show on")
-            .add(
-                settings::item::builder("Windows")
-                    .toggler(glint.windows, toggle(|g, on| g.windows = on)),
-            )
-            .add(settings::item::builder("Bar").toggler(glint.bar, toggle(|g, on| g.bar = on)))
-            .add(
-                settings::item::builder("Bar outline")
-                    .description("Open at the bottom, for bars without their own outline")
-                    .toggler(glint.bar_outline, toggle(|g, on| g.bar_outline = on)),
-            )
-            .add(
-                settings::item::builder("Popups and menus")
-                    .toggler(glint.popups, toggle(|g, on| g.popups = on)),
-            );
-
-        let mut page = Vec::with_capacity(4);
-        if let Some(problem) = &self.problem {
-            page.push(widget::warning(problem.as_str()).into());
         }
-        page.extend([look.into(), light.into(), places.into()]);
-        widget::scrollable(
-            widget::container(settings::view_column(page)).padding([0, space.space_m]),
-        )
-        .height(Length::Fill)
-        .into()
+        for [left, right] in pairs {
+            list = if wide {
+                list.add(
+                    widget::row::with_capacity(2)
+                        .push(left)
+                        .push(right)
+                        .align_y(Alignment::Center)
+                        .spacing(space.space_m),
+                )
+            } else {
+                list.add(left).add(right)
+            };
+        }
+        list.into()
     }
 }
 
@@ -458,28 +495,39 @@ mod tests {
     }
 
     #[test]
-    fn presets_are_recognized() {
-        assert_eq!(
-            preset_of(&GlintConfig::default()),
-            0,
-            "defaults are Holy White"
-        );
-        let moved = GlintConfig {
+    fn reset_can_be_undone_until_the_next_change() {
+        let mine = GlintConfig {
+            enabled: false,
+            brightness: 0.25,
             light: [0.1, 0.9],
-            bar: false,
+            bar_outline: true,
             ..Default::default()
         };
-        for index in 0..PRESETS.len() {
-            let glint = with_preset(moved, index);
-            assert_eq!(preset_of(&glint), index);
-            assert_eq!((glint.light, glint.bar), (moved.light, false));
-            assert_eq!(glint.clamped(), glint, "presets stay in range");
-        }
-        let custom = GlintConfig {
-            brightness: 0.123,
-            ..moved
+        let folder = std::env::temp_dir().join(format!("holyglint-reset-{}", std::process::id()));
+        let mut page = Page {
+            config: cosmic_config::Config::with_custom_path("test", 1, folder.clone()).ok(),
+            glint: mine,
+            ..Page::new("").0
         };
-        assert_eq!(preset_of(&custom), PRESETS.len());
-        assert_eq!(with_preset(custom, PRESETS.len()), custom);
+        let _ = page.update(Message::Reset);
+        let normal = GlintConfig {
+            enabled: false,
+            ..Default::default()
+        };
+        assert_eq!(page.glint, normal, "it stays switched off");
+
+        let _ = page.update(Message::Save);
+        let _ = page.update(Message::Changed);
+        assert_eq!(page.before_reset, Some(mine), "saving it is no new change");
+        let _ = page.update(Message::Set(mine));
+        assert_eq!((page.glint, page.before_reset), (mine, None));
+
+        let _ = page.update(Message::Reset);
+        let _ = page.update(Message::Set(GlintConfig {
+            length: 2.0,
+            ..page.glint
+        }));
+        assert_eq!(page.before_reset, None);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

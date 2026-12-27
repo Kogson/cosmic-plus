@@ -6,9 +6,9 @@ A light that glints on the outlines of your [COSMIC](https://system76.com/cosmic
 
 You change it in the HolyGlint app, and the desktop follows right away:
 
-- **Look:** four presets, or your own color, brightness and length
+- **Look:** your own color, brightness and length
 - **Reflection:** a second, weaker glint on the opposite side
-- **Light:** drag it to any place on a small copy of your desktop, with center lines it can snap to
+- **Light:** drag it to any place on a small copy of your desktop, with center lines it can snap to, or set it with two sliders
 - **Where:** windows, the bar and popups, each on or off
 - **Bar outline:** a line around the bar that fades out at the bottom, for bars without their own outline
 
@@ -57,7 +57,9 @@ Open **HolyGlint** from the app library. Changes show up immediately and are sav
 
 ![The HolyGlint app with center lines switched on](../holyglint/docs/screenshot.png)
 
-To place the light, drag the white dot in the preview. **Center lines**, below the preview, shows the middle of the screen. While it is on, the dot snaps to a line when you get close.
+To place the light, drag the dot in the preview, or use **Light X** and **Light Y**. **Center lines** shows the middle of the screen. While it is on, the dot snaps to a line when you get close.
+
+**Reset** brings back the defaults. If that was a mistake, press **Undo reset** before you change anything else.
 
 To go back to normal COSMIC, log out and pick **COSMIC** on the login screen.
 
@@ -83,7 +85,6 @@ Please report problems [here](https://github.com/Kogson/holyglint/issues), not t
 ## Known limits
 
 - Only for COSMIC on Pop!_OS 24.04. The installer relies on its packages.
-- The light can only be moved with the mouse.
 - Popups only get a glint if they tell COSMIC about their rounded corners.
 
 ## With Kosmic
