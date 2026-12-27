@@ -30,6 +30,19 @@ One window with a page for each installed part, in a sidebar. With a single page
 - Only HolyGlint: opens HolyGlint's page on GitHub, because it has its own app. Only KosmicPlayer: installs its own app.
 - The bar's settings are left alone.
 
+## For other people
+
+Asked for on the same day, before the first release.
+
+- The login screen says COSMIC Plus. COSMIC HolyGlint is only for people who have HolyGlint on its own. So Cosmic Plus has
+  its own folder for the display program, `~/.local/share/cosmic-plus/session`, and an older HolyGlint login entry keeps
+  working until it is taken off the login screen.
+- `remove.sh` takes away single parts or everything, but not the settings.
+- `pack.sh` makes a download with the finished programs, so nobody needs Rust. `install.sh` uses the programs in the folder
+  `ready`, if there is one.
+- The installer checks the COSMIC version and the packages before it changes anything.
+- The bar's buttons are added in COSMIC's settings. The bar settings of one particular PC are not in here anymore.
+
 ## Approaches
 
 1. **Both apps become a library with a page, used by their own small app and by Cosmic Plus (chosen).** One copy of
