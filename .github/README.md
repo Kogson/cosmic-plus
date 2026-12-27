@@ -12,53 +12,67 @@ Extras for the [COSMIC](https://system76.com/cosmic) desktop. You pick the parts
 The settings of the first three are in one app, **Cosmic Plus**. It only has pages for the parts you picked.
 
 > [!NOTE]
-> This is an early version. So far it has been tested on one PC (Pop!_OS 24.04, Nvidia).
+> This is an early version for Pop!_OS 24.04. So far it runs on one PC (with Nvidia graphics), and the installer has been tried on a fresh system too.
 
 ## Install
 
-1. Install [Rust](https://rustup.rs) and the packages needed for building:
+```sh
+curl -LO https://github.com/Kogson/cosmic-plus/releases/latest/download/cosmic-plus.tar.xz
+tar xf cosmic-plus.tar.xz
+cosmic-plus/install.sh
+```
+
+It asks which parts you want. Everything goes into your home folder, and you can delete the download afterwards. Run a newer download the same way to update or to add parts. What you already have stays.
+
+You can also name the parts right away: `cosmic-plus/install.sh animations kosmicplayer`. The names are `holyglint`, `animations`, `kosmicplayer` and `bar`.
+
+- **HolyGlint and Animations** need their own version of COSMIC's display program, [cosmic-comp](https://github.com/pop-os/cosmic-comp). It becomes a second choice on the login screen, **COSMIC Plus**, and your normal COSMIC stays as it is. The installer prints the one command that needs `sudo` for that. If you pick only one of the two, the other one is switched off.
+- **KosmicPlayer** needs a few packages, and the installer tells you which. For YouTube's picture, your browser also needs [its extension](https://github.com/Kogson/KosmicPlayer#youtubes-picture).
+- **Only HolyGlint?** It has [its own app and page](https://github.com/Kogson/holyglint), and the installer takes you there.
+
+### Buttons for the bar
+
+Open COSMIC's settings, go to Desktop > Panel > Applets and click "Add applet":
+
+| Button | From | What it is |
+|---|---|---|
+| KosmicPlayer Button | KosmicPlayer | Opens the player. |
+| Status Hub | Bar buttons | The folder for the icons of background apps. Take "Notifications Tray" out of the bar when you use it. |
+| Launcher (even spacing), KosmicPlayer (even spacing) | Bar buttons | Narrower buttons, for a bar where all gaps are the same. |
+
+## After a COSMIC update
+
+When COSMIC's display program gets an update, COSMIC Plus on the login screen starts normal COSMIC, so you can always log in, just without the light and the animations. Get the newest download and run it again. If the installer says that it is made for another version, there is no Cosmic Plus for the new COSMIC yet.
+
+## Remove
+
+```sh
+~/.local/share/cosmic-plus/remove.sh
+```
+
+It asks which parts should go, or takes `all`. Your settings stay in `~/.config/cosmic`.
+
+## Build it yourself
+
+1. Install [Rust](https://rustup.rs) and these packages:
 
    ```sh
    sudo apt install git build-essential pkg-config libudev-dev libgbm-dev libxkbcommon-dev libegl1-mesa-dev libwayland-dev libinput-dev libdbus-1-dev libsystemd-dev libseat-dev libdisplay-info-dev libpixman-1-dev
    ```
 
-2. Download Cosmic Plus and pick your parts:
+2. Get the source and pick your parts. The first build takes a while.
 
    ```sh
    git clone --recurse-submodules https://github.com/Kogson/cosmic-plus
-   cd cosmic-plus
-   ./install.sh
+   cosmic-plus/install.sh
    ```
-
-   Or name them right away: `./install.sh animations kosmicplayer`. The names are `holyglint`, `animations`, `kosmicplayer` and `bar`.
-
-Run it again to add a part or to update. What you already have stays.
-
-- **HolyGlint and Animations** need their own build of COSMIC's display program, [cosmic-comp](https://github.com/pop-os/cosmic-comp). It becomes a second choice on the login screen, called COSMIC HolyGlint, and your normal COSMIC stays as it is. The first build takes a while. At the end the installer prints the one command that needs `sudo`. If you pick only one of the two, the other one is switched off.
-- **Only HolyGlint?** It has [its own app and page](https://github.com/Kogson/holyglint), and the installer takes you there.
-- **Only KosmicPlayer?** You get [its own settings window](https://github.com/Kogson/KosmicPlayer) instead of the Cosmic Plus app.
-- **Bar buttons** do not change your bar by themselves. [How to use them](../plus/README.md)
-
-## After a COSMIC update
-
-When cosmic-comp is updated, the COSMIC HolyGlint login starts normal COSMIC, so you can always log in, just without the light and the animations. Run `git pull --recurse-submodules` and `./install.sh` again. If the installer says the versions differ, Cosmic Plus has not been updated for the new COSMIC yet.
-
-## Remove
-
-There is no uninstaller yet. For the display program, log in to normal COSMIC first.
-
-| Part | Remove |
-|---|---|
-| Display program | `/usr/share/wayland-sessions/holyglint.desktop` (needs `sudo`), `~/.local/share/holyglint` |
-| The app | `~/.local/share/cosmic-plus`, `~/.local/share/applications/io.github.kogson.CosmicPlus.desktop` |
-| Bar buttons | `~/.local/share/status-hub`, after taking them out of the bar |
-| KosmicPlayer | `systemctl --user disable --now kosmicplayer-clock`, then `~/.local/share/kosmicplayer`, `~/.local/bin/kosmicplayer`, `~/.config/systemd/user/kosmicplayer-clock.service` and `~/.local/share/applications/io.github.kogson.KosmicPlayer*` |
 
 ## For developers
 
 | Where | What |
 |---|---|
-| `install.sh`, `plus/test-install.sh` | the installer, and its test with pretend build tools |
+| `install.sh`, `plus/remove.sh`, `plus/test-install.sh` | the installer, the way back, and the test for both with pretend build tools |
+| `plus/pack.sh` | makes the ready-made download |
 | `plus/app` | the app and the Animations page |
 | `holyglint`, `plus/kosmicplayer/settings` | the other two pages, each also an app of its own |
 | `cosmic-comp-config/src/animations.rs` | the settings of the animations |
