@@ -2,7 +2,7 @@
 Type=Application
 Name=KosmicPlayer (even spacing)
 Comment=Opens the media popup, narrower than KosmicPlayer Button
-Exec=@HOME@/.local/share/status-hub/bar-button "KosmicPlayer" audio-x-generic-symbolic "@HOME@/.local/bin/kosmicplayer" 4 28
+Exec=@HOME@/.local/share/status-hub/bar-button "KosmicPlayer" audio-x-generic-symbolic "@HOME@/.local/bin/kosmicplayer" 5 33
 Icon=audio-x-generic-symbolic
 Terminal=false
 NoDisplay=true

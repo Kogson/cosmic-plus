@@ -2,7 +2,7 @@
 Type=Application
 Name=Launcher (even spacing)
 Comment=Opens the launcher, narrower than COSMIC's own button
-Exec=@HOME@/.local/share/status-hub/bar-button "Launcher" com.system76.CosmicLauncher "cosmic-launcher" 12 0
+Exec=@HOME@/.local/share/status-hub/bar-button "Launcher" com.system76.CosmicLauncher "cosmic-launcher" 14 0
 Icon=com.system76.CosmicLauncher
 Terminal=false
 NoDisplay=true

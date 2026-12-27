@@ -197,14 +197,14 @@ index 9a41037..79c6e0f 100644
      droplet => "droplet-symbolic.svg",
 diff --git a/src/bin/bar_button.rs b/src/bin/bar_button.rs
 new file mode 100644
-index 0000000..c00ec8a
+index 0000000..4a89833
 --- /dev/null
 +++ b/src/bin/bar_button.rs
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,114 @@
 +//! A button for the bar like COSMIC's own, but as wide as asked for.
 +//!
 +//! `bar-button NAME ICON COMMAND LEFT TRIM`: LEFT is empty space before the button, TRIM is how much narrower than
-+//! COSMIC's it is, both in pixels.
++//! COSMIC's it is, both in percent of the width of COSMIC's, so that they fit every size of the bar.
 +
 +use cosmic::iced::{Length, padding};
 +use cosmic::widget::{container, icon};
@@ -240,8 +240,8 @@ index 0000000..c00ec8a
 +            name,
 +            icon: icon::from_name(icon).handle(),
 +            command,
-+            left: left.parse().expect("LEFT is a number of pixels"),
-+            trim: trim.parse().expect("TRIM is a number of pixels"),
++            left: left.parse().expect("LEFT is a whole number"),
++            trim: trim.parse().expect("TRIM is a whole number"),
 +        };
 +        (button, Task::none())
 +    }
@@ -282,15 +282,16 @@ index 0000000..c00ec8a
 +        let symbolic = self.icon.symbolic;
 +        let (size, _) = applet.suggested_size(symbolic);
 +        let (major, minor) = applet.suggested_padding(symbolic);
++        let width = f32::from(size + 2 * major);
 +        let button = applet
 +            .icon_button_from_handle(self.icon.clone())
-+            .width(Length::Fixed(f32::from((size + 2 * major).saturating_sub(self.trim))))
++            .width(Length::Fixed(width - part(width, self.trim)))
 +            .height(Length::Fixed(f32::from(size + 2 * minor)))
 +            .on_press(Msg::Press);
 +        let button =
 +            applet.applet_tooltip::<Msg>(button, self.name.clone(), false, Msg::Surface, None);
 +        applet
-+            .autosize_window(container(button).padding(padding::left(self.left)))
++            .autosize_window(container(button).padding(padding::left(part(width, self.left))))
 +            .into()
 +    }
 +
@@ -302,4 +303,15 @@ index 0000000..c00ec8a
 +fn main() -> cosmic::iced::Result {
 +    cosmic_ext_applet_status_hub::drop_unusable_privileged_socket();
 +    cosmic::applet::run::<Button>(std::env::args().skip(1).collect())
++}
++
++/// This many percent of the width, in whole pixels.
++fn part(width: f32, percent: u16) -> f32 {
++    (width * f32::from(percent.min(100)) / 100.0).round()
++}
++
++#[test]
++fn fits_every_bar() {
++    assert_eq!(part(84.0, 33), 28.0); // a bar of 76 pixels
++    assert_eq!(part(40.0, 33), 13.0); // COSMIC's usual upper bar, the icon in it has 16
 +}
