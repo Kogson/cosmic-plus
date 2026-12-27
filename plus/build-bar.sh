@@ -11,6 +11,6 @@ git -c advice.detachedHead=false clone --quiet --depth 1 --branch v1.6.0 https:/
 	exit 1
 }
 git -C "$work/hub" apply "$patch"
-cd "$work/hub"
-CARGO_TARGET_DIR="$work/target" cargo build --release --locked --bin cosmic-ext-applet-status-hub --bin bar-button
+cd "$(dirname "$patch")" # here cargo takes the Rust version of this repo
+CARGO_TARGET_DIR="$work/target" cargo build --release --locked --manifest-path "$work/hub/Cargo.toml" --bin cosmic-ext-applet-status-hub --bin bar-button
 install -m755 -t "$to" "$work/target/release/cosmic-ext-applet-status-hub" "$work/target/release/bar-button"
