@@ -59,6 +59,8 @@ Open **HolyGlint** from the app library. Changes show up immediately and are sav
 
 To place the light, drag the dot in the preview, or use **Light X** and **Light Y**. **Center lines** shows the middle of the screen. While it is on, the dot snaps to a line when you get close.
 
+To see the light on other windows, press **+ click me!** on the preview's bar. You can move the windows, resize them at their edges, and close them. They are only there to try things out, and are not saved.
+
 **Reset** brings back the defaults. If that was a mistake, press **Undo reset** before you change anything else.
 
 To go back to normal COSMIC, log out and pick **COSMIC** on the login screen.
@@ -108,6 +110,7 @@ rm -rf ~/.config/cosmic/io.github.kogson.HolyGlint ~/.config/cosmic/com.system76
 | Where | What |
 |---|---|
 | `holyglint/src/lib.rs` | the menu, which Kosmic shows too |
+| `holyglint/src/color.rs`, `preview.rs`, `windows.rs` | the color picker, the preview, and the windows in it |
 | `holyglint/src/main.rs` | its own window |
 | `holyglint/session/` | the login entry, and the fallback to normal COSMIC |
 | `holyglint/test/` | [tests](../holyglint/test/README.md) that run in a sealed window |

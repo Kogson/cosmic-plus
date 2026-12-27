@@ -3,8 +3,10 @@
 //! HolyGlint: the settings page for the light that shines on COSMIC's outlines. Its own app and Kosmic show it.
 //! The display program watches the same settings and follows every change right away.
 
+mod color;
 mod preview;
 mod wallpaper;
+mod windows;
 
 use std::{
     path::{Path, PathBuf},
@@ -15,20 +17,14 @@ use cosmic::{
     Element,
     app::Task,
     cosmic_config::{self, ConfigGet, ConfigSet},
-    cosmic_theme::palette::{FromColor, Srgb},
-    iced::{Alignment, Color, Length, Subscription},
-    widget::{
-        self,
-        color_picker::{ColorPickerModel, ColorPickerUpdate, color_button},
-        image::Handle,
-    },
+    iced::{Alignment, Length, Subscription},
+    widget::{self, image::Handle},
 };
 use cosmic_comp_config::{CosmicCompConfig, glint::GlintConfig};
 
 pub const APP_ID: &str = "io.github.kogson.HolyGlint";
 /// The display program's settings
 const COMP: &str = "com.system76.CosmicComp";
-const WHITE: [f32; 3] = [1.0; 3];
 /// Two options fit next to each other from this width on
 const WIDE: f32 = 560.0;
 
@@ -37,9 +33,9 @@ pub enum Message {
     Set(GlintConfig),
     Reset,
     CenterLines(bool),
-    White,
+    Windows(windows::Change),
     ShowPicker(bool),
-    Picker(ColorPickerUpdate),
+    Color(color::Change),
     Save,
     /// The settings on the disk are different now, maybe from another window.
     Changed,
@@ -55,7 +51,9 @@ pub struct Page {
     before_reset: Option<GlintConfig>,
     /// Lines through the middle of the preview
     center_lines: bool,
-    picker: ColorPickerModel,
+    /// The ones in the preview
+    windows: windows::Windows,
+    picker: color::Picker,
     show_picker: bool,
     save_pending: bool,
     problem: Option<String>,
@@ -68,10 +66,6 @@ const CENTER_LINES: &str = "center_lines";
 /// Settings only the app needs, away from the ones the display program reads
 fn own_config() -> Result<cosmic_config::Config, cosmic_config::Error> {
     cosmic_config::Config::new(APP_ID, 1)
-}
-
-fn picker(color: [f32; 3]) -> ColorPickerModel {
-    ColorPickerModel::new("Hex", "RGB", None, Some(Color::from(color)))
 }
 
 fn draws_glint(exe: &Path) -> bool {
@@ -151,7 +145,8 @@ impl Page {
             center_lines: own_config()
                 .and_then(|config| config.get(CENTER_LINES))
                 .unwrap_or(false),
-            picker: picker(glint.color),
+            windows: Default::default(),
+            picker: color::Picker::new(glint.color),
             show_picker: false,
             save_pending: false,
             problem,
@@ -166,8 +161,7 @@ impl Page {
         match message {
             Message::Set(glint) => {
                 if glint.color != self.glint.color {
-                    self.picker = picker(glint.color);
-                    self.show_picker = false;
+                    self.picker.follow(glint.color);
                 }
                 self.change(glint)
             }
@@ -187,40 +181,23 @@ impl Page {
                 }
                 Task::none()
             }
-            Message::White => {
-                self.picker = picker(WHITE);
-                self.show_picker = false;
-                self.change(GlintConfig {
-                    color: WHITE,
-                    ..self.glint
-                })
+            Message::Windows(change) => {
+                self.windows.update(change);
+                Task::none()
             }
             Message::ShowPicker(show) => {
                 self.show_picker = show;
                 Task::none()
             }
-            Message::Picker(update) => {
-                let live = match &update {
-                    ColorPickerUpdate::ActiveColor(hsv) => {
-                        Some(Color::from(Srgb::from_color(*hsv)))
-                    }
-                    _ => None,
-                };
-                let task = self.picker.update(update);
-                // typed colors only count once they are confirmed
-                let color = live
-                    .or(self.picker.get_applied_color())
-                    .map_or(self.glint.color, |c| [c.r, c.g, c.b]);
+            Message::Color(change) => {
+                let color = self.picker.update(change, self.glint.color);
                 if color == self.glint.color {
-                    return task;
+                    return Task::none();
                 }
-                Task::batch([
-                    task,
-                    self.change(GlintConfig {
-                        color,
-                        ..self.glint
-                    }),
-                ])
+                self.change(GlintConfig {
+                    color,
+                    ..self.glint
+                })
             }
             Message::Save => {
                 self.save();
@@ -233,7 +210,7 @@ impl Page {
                 {
                     let glint = glint.clamped();
                     if glint.color != self.glint.color {
-                        self.picker = picker(glint.color);
+                        self.picker.follow(glint.color);
                     }
                     if glint != self.glint {
                         self.before_reset = None;
@@ -287,6 +264,9 @@ impl Page {
                 .push(preview::view(
                     self.glint,
                     self.center_lines,
+                    self.windows.list(),
+                    // a click next to the color field only closes it
+                    !self.show_picker,
                     self.wallpaper.clone(),
                 ))
                 .padding([0, space.space_m])
@@ -338,25 +318,6 @@ impl Page {
             Some(before) => widget::button::text("Undo reset").on_press(Message::Set(before)),
             None => widget::button::text("Reset").on_press(Message::Reset),
         };
-        let custom = self.show_picker || glint.color != WHITE;
-        let color = widget::row::with_capacity(4)
-            .push(widget::text::body("Color").width(Length::Fill))
-            .push(widget::radio("White", false, Some(custom), |_| {
-                Message::White
-            }))
-            .push(widget::radio("Custom", true, Some(custom), |_| {
-                Message::ShowPicker(true)
-            }))
-            .push(
-                color_button(
-                    Some(Message::ShowPicker(!self.show_picker)),
-                    Some(Color::from(glint.color)),
-                    Length::FillPortion(12),
-                )
-                .width(Length::Fixed(48.0)),
-            )
-            .align_y(Alignment::Center)
-            .spacing(space.space_s);
         let bar_outline = widget::tooltip(
             toggle("Bar outline", glint.bar_outline, |g, on| g.bar_outline = on),
             widget::text::body("Open at the bottom, for bars without their own outline"),
@@ -411,17 +372,7 @@ impl Page {
                     .align_y(Alignment::Center)
                     .spacing(space.space_m),
             )
-            .add(color);
-        if self.show_picker {
-            list = list.add(
-                widget::container(self.picker.builder(Message::Picker).build(
-                    "Recent colors",
-                    "Copy",
-                    "Copied",
-                ))
-                .center_x(Length::Fill),
-            );
-        }
+            .add(self.picker.view(glint.color, self.show_picker));
         for [left, right] in pairs {
             list = if wide {
                 list.add(

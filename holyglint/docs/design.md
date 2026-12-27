@@ -12,6 +12,7 @@ glint on/off, color, brightness, length, reflection, light position (drag a dot 
 - Stays a separate login entry with the fallback to normal COSMIC. The app says so when the running session has no glint.
 - COSMIC's code is GPL-3.0, so HolyGlint is too.
 - The preview shows the current wallpaper.
+- The windows in the preview can be added, moved, resized and closed. They stay above the bar, so none gets lost, and are gone when the app closes. A closed popup is back the next time the app opens, because + only adds windows. The light only moves when its dot is grabbed, so that a missed window edge can't change it.
 - Center lines in the preview are an option, off by default, to help place the light. While they are on, the light jumps onto a line that is closer than 8 pixels. The app keeps this in its own settings, because the display program has no use for it.
 - Bar outline: COSMIC can only outline a floating bar all around or not at all. HolyGlint can draw one that is open at the bottom, in the color of the active window's outline. Off by default, and meant for bars whose own outline is off.
 
@@ -22,9 +23,11 @@ glint on/off, color, brightness, length, reflection, light position (drag a dot 
 
 **Order of the new menu**, each step is tried out before the next one:
 1. Compact menu: no presets, preview at the bottom, Reset, sliders for the light.
-2. Color picker: a color field with a hue strip, and R, G and B as numbers from 0 to 255. Replaces White/Custom and COSMIC's picker.
+2. Color picker: R, G and B as numbers from 0 to 255, and a color field with a hue strip that opens below the color, so it takes no space. Replaces White/Custom and COSMIC's picker.
 3. Pick from screen: takes any color that is on the screen right now. A magnifier at the top left of the cursor shows the live pixels and the color under it, and moves to another side where it would not fit. A click takes the color, Esc cancels. The app captures the screen itself, which COSMIC allows for apps that are not sandboxed.
 4. More options: softness, length and color of the reflection, color and fade of the bar outline, and own looks. Windows, bar and popups follow "Everywhere" until they get their own look. All of them still share one light, and settings saved by older versions keep working. The display program has to learn these, so they need a new login.
+
+Everything that is drawn while something is dragged has to be fast: iced draws on the processor here. The preview and the color field are therefore one finished picture each, and the wallpaper is kept in exactly the size it is shown.
 
 After that comes the preview itself, and Kosmic takes over the new version at the very end.
 

@@ -41,6 +41,23 @@ pub fn load(path: &Path) -> Option<Handle> {
     Some(Handle::from_rgba(SIZE.0, SIZE.1, picture.into_raw()))
 }
 
+pub fn resized(picture: &Handle, [width, height]: [u32; 2]) -> Option<Handle> {
+    let Handle::Rgba {
+        width: old_width,
+        height: old_height,
+        pixels,
+        ..
+    } = picture
+    else {
+        return None;
+    };
+    let old: image::ImageBuffer<image::Rgba<u8>, _> =
+        image::ImageBuffer::from_raw(*old_width, *old_height, &pixels[..])?;
+    let filter = image::imageops::FilterType::Triangle;
+    let new = image::imageops::resize(&old, width, height, filter);
+    Some(Handle::from_rgba(width, height, new.into_raw()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -58,6 +75,7 @@ mod tests {
         std::fs::write(&broken, "not a picture").unwrap();
 
         let loaded = load(&tall);
+        let small = resized(loaded.as_ref().unwrap(), [301, 169]);
         let failed = [
             load(&broken),
             load(&folder.join("missing.png")),
@@ -69,5 +87,8 @@ mod tests {
             matches!(loaded, Some(Handle::Rgba { width, height, .. }) if (width, height) == SIZE)
         );
         assert!(failed.iter().all(Option::is_none));
+        assert!(
+            matches!(small, Some(Handle::Rgba { width: 301, height: 169, pixels, .. }) if pixels.len() == 301 * 169 * 4)
+        );
     }
 }
