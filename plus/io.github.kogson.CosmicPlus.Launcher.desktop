@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Launcher
+Exec=@HOME@/.local/share/status-hub/bar-button "Launcher" com.system76.CosmicLauncher "cosmic-launcher" 12 0
+Icon=com.system76.CosmicLauncher
+Terminal=false
+NoDisplay=true
+X-CosmicApplet=true
+X-OverflowPriority=10

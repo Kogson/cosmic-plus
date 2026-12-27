@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Now Playing
+Exec=@HOME@/.local/share/status-hub/bar-button "Now Playing" audio-x-generic-symbolic "@HOME@/.local/bin/now-playing" 4 28
+Icon=audio-x-generic-symbolic
+Terminal=false
+NoDisplay=true
+X-CosmicApplet=true
+X-OverflowPriority=10

@@ -1,0 +1,305 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 85c8b35..aa59d55 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -21,6 +21,10 @@ path = "src/main.rs"
+ name = "cosmic-ext-applet-status-hub-dump"
+ path = "src/bin/tray_dump.rs"
+ 
++[[bin]]
++name = "bar-button"
++path = "src/bin/bar_button.rs"
++
+ [features]
+ testkit = []
+ 
+diff --git a/resources/icons/arrow-symbolic.svg b/resources/icons/arrow-symbolic.svg
+new file mode 100644
+index 0000000..ed1c279
+--- /dev/null
++++ b/resources/icons/arrow-symbolic.svg
+@@ -0,0 +1,3 @@
++<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
++  <path d="M10.5 3L5.5 8L10.5 13" stroke="#232323" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
++</svg>
+diff --git a/src/applet/mod.rs b/src/applet/mod.rs
+index fd29773..d4e3052 100644
+--- a/src/applet/mod.rs
++++ b/src/applet/mod.rs
+@@ -14,19 +14,20 @@ use cosmic::Element;
+ use cosmic::app::{Core, Task};
+ use cosmic::cctk::sctk::reexports::calloop;
+ use cosmic::iced::advanced::text::{Ellipsize, EllipsizeHeightLimit};
++use cosmic::iced::animation::{Animation, Easing};
+ use cosmic::iced::clipboard::dnd::DndAction;
+ use cosmic::iced::clipboard::mime::AsMimeTypes;
+ use cosmic::iced::mouse::Interaction;
+ use cosmic::iced::platform_specific::runtime::wayland::popup::SctkPositioner;
+ use cosmic::iced::platform_specific::shell::commands::popup::destroy_popup;
+-use cosmic::iced::{Length, Subscription, window};
++use cosmic::iced::{Degrees, Length, Rotation, Subscription, window};
+ use cosmic::widget::button::Catalog as _;
+ use cosmic::widget::{DndSource, Id, dnd_destination, icon, list, mouse_area, text};
+ use std::borrow::Cow;
+ use std::cell::RefCell;
+ use std::collections::HashMap;
+ use std::sync::Arc;
+-use std::time::Duration;
++use std::time::{Duration, Instant};
+ 
+ use crate::APP_ID;
+ use crate::applet::icons::{IconCache, TrayIcon, overlay_size};
+@@ -159,6 +160,8 @@ pub struct StatusHub {
+     snapshot: Arc<TraySnapshot>,
+     icons: RefCell<IconCache>,
+     popup_state: PopupState,
++    /// Whether the arrow on the button is turned to the open popup.
++    arrow: Animation<bool>,
+     body: PopupBody,
+     pins: pins::Pins,
+     draft: Option<pins::Pins>,
+@@ -201,7 +204,8 @@ impl StatusHub {
+     fn overlap(&self) -> u16 {
+         popup::overlap(
+             self.core.applet.suggested_padding(true).0,
+-            self.core.applet.padding_overlap,
++            // Not the bar's own value: the folder's icons would move closer together with those in the bar.
++            0.5,
+             cosmic::theme::spacing().space_none,
+         )
+     }
+@@ -230,6 +234,15 @@ impl StatusHub {
+         }
+     }
+ 
++    /// The arrow is half as wide as a symbol, so when it is alone in a horizontal bar its button is narrower too.
++    fn arrow_width(&self) -> Option<u16> {
++        (self.core.applet.is_horizontal() && self.panel_slots() == 1).then(|| {
++            self.button_size()
++                .0
++                .saturating_sub(self.item_icon_size() / 4 * 2)
++        })
++    }
++
+     fn applet_button<'a>(
+         &self,
+         content: impl Into<Element<'a, Message>>,
+@@ -1075,6 +1088,7 @@ impl StatusHub {
+                     tray,
+                     closing: true,
+                 };
++                self.arrow.go_mut(false, Instant::now());
+                 destroy_popup(tray)
+             }
+             PopupState::Closed | PopupState::Open { closing: true, .. } => Task::none(),
+@@ -1098,6 +1112,7 @@ impl StatusHub {
+             tray: popup,
+             closing: false,
+         };
++        self.arrow.go_mut(true, Instant::now());
+ 
+         let parent = self
+             .core
+@@ -1116,6 +1131,7 @@ impl StatusHub {
+ 
+         match reconcile_surface_closed(id, &mut self.popup_state) {
+             ClosedSurface::Tray => {
++                self.arrow.go_mut(false, Instant::now());
+                 self.body = PopupBody::Items;
+                 self.draft = None;
+                 self.draft_order = None;
+@@ -1300,6 +1316,10 @@ impl StatusHub {
+             self.lead(),
+             self.core.applet.is_horizontal(),
+         );
++        if let Some(width) = self.arrow_width() {
++            settings.positioner.anchor_rect.x = 0;
++            settings.positioner.anchor_rect.width = i32::from(width);
++        }
+         settings.positioner.reactive = false;
+         settings.positioner.size_limits = popup::size_limits();
+         settings.positioner
+@@ -1341,6 +1361,7 @@ impl cosmic::Application for StatusHub {
+                 snapshot,
+                 icons: RefCell::new(IconCache::default()),
+                 popup_state: PopupState::Closed,
++                arrow: Animation::new(false).quick().easing(Easing::EaseOutCubic),
+                 body: PopupBody::Items,
+                 pins,
+                 draft: None,
+@@ -1386,6 +1407,11 @@ impl cosmic::Application for StatusHub {
+             subscription::order(),
+             subscription::appearance(),
+             wayland::subscription().map(Message::Wayland),
++            if self.arrow.is_animating(Instant::now()) {
++                window::frames().map(|_| Message::Relayout)
++            } else {
++                Subscription::none()
++            },
+         ])
+     }
+ 
+@@ -1507,17 +1533,23 @@ impl cosmic::Application for StatusHub {
+         let horizontal = self.core.applet.is_horizontal();
+ 
+         let size = self.item_icon_size();
++        let turned = self.arrow.interpolate(0.0, 90.0, Instant::now());
++        let arrow = icon(symbols::arrow()).size(size);
+         let hub = self
+-            .applet_button(Self::icon_glyph(
+-                icon::from_name(popup::PANEL_ICON)
+-                    .size(size)
+-                    .symbolic(true)
+-                    .handle(),
+-                size,
+-            ))
++            .applet_button(
++                arrow
++                    .class(symbolic_ink())
++                    .rotation(Rotation::Floating(Degrees(turned).into())),
++            )
+             .on_press(Message::TogglePopup);
+ 
+         let (pinned, _) = self.partition_items(&self.pins);
++        if let Some(width) = self.arrow_width() {
++            // Only the next button overlaps this one in the bar, so only that side needs room.
++            let hub = cosmic::widget::container(hub.width(Length::Fixed(f32::from(width))))
++                .padding(cosmic::iced::padding::right(self.lead()));
++            return popup::panel_surface(hub, self.core.applet.suggested_bounds, 0, horizontal);
++        }
+         if pinned.is_empty() {
+             return popup::panel_surface(
+                 hub,
+diff --git a/src/applet/popup.rs b/src/applet/popup.rs
+index 93a1736..4116371 100644
+--- a/src/applet/popup.rs
++++ b/src/applet/popup.rs
+@@ -30,8 +30,6 @@ pub const MARGIN_X: u16 = 16;
+ pub const MARGIN_Y: u16 = 12;
+ pub const LIST_ROW_INSET: u16 = 16;
+ 
+-pub const PANEL_ICON: &str = "io.github.marcelogomes90.cosmic-ext-applet-status-hub-symbolic";
+-
+ pub fn header_icon_padding() -> u16 {
+     HEADER_CONTROL.saturating_sub(HEADER_ICON) / 2
+ }
+diff --git a/src/applet/symbols.rs b/src/applet/symbols.rs
+index 9a41037..79c6e0f 100644
+--- a/src/applet/symbols.rs
++++ b/src/applet/symbols.rs
+@@ -15,6 +15,7 @@ macro_rules! bundled {
+ 
+ bundled! {
+     appearance => "appearance-symbolic.svg",
++    arrow => "arrow-symbolic.svg",
+     bug => "bug-symbolic.svg",
+     code => "code-symbolic.svg",
+     droplet => "droplet-symbolic.svg",
+diff --git a/src/bin/bar_button.rs b/src/bin/bar_button.rs
+new file mode 100644
+index 0000000..525233d
+--- /dev/null
++++ b/src/bin/bar_button.rs
+@@ -0,0 +1,102 @@
++//! A button for the bar like COSMIC's own, but as wide as asked for.
++//!
++//! `bar-button NAME ICON COMMAND LEFT TRIM`: LEFT is empty space before the button, TRIM is how much narrower than
++//! COSMIC's it is, both in pixels.
++
++use cosmic::iced::{Length, padding};
++use cosmic::widget::{container, icon};
++use cosmic::{Element, Task, app, surface};
++use std::process::Command;
++
++struct Button {
++    core: app::Core,
++    name: String,
++    icon: icon::Handle,
++    command: String,
++    left: u16,
++    trim: u16,
++}
++
++#[derive(Debug, Clone)]
++enum Msg {
++    Press,
++    Surface(surface::Action<Msg>),
++}
++
++impl cosmic::Application for Button {
++    type Message = Msg;
++    type Executor = cosmic::SingleThreadExecutor;
++    type Flags = Vec<String>;
++    const APP_ID: &'static str = "io.github.kogson.CosmicPlus.Button";
++
++    fn init(core: app::Core, args: Vec<String>) -> (Self, app::Task<Msg>) {
++        let [name, icon, command, left, trim] =
++            <[String; 5]>::try_from(args).expect("usage: bar-button NAME ICON COMMAND LEFT TRIM");
++        let button = Self {
++            core,
++            name,
++            icon: icon::from_name(icon).handle(),
++            command,
++            left: left.parse().expect("LEFT is a number of pixels"),
++            trim: trim.parse().expect("TRIM is a number of pixels"),
++        };
++        (button, Task::none())
++    }
++
++    fn core(&self) -> &app::Core {
++        &self.core
++    }
++
++    fn core_mut(&mut self) -> &mut app::Core {
++        &mut self.core
++    }
++
++    fn style(&self) -> Option<cosmic::iced::theme::Style> {
++        Some(cosmic::applet::style())
++    }
++
++    fn update(&mut self, message: Msg) -> app::Task<Msg> {
++        match message {
++            Msg::Press => {
++                // The bar's own connection is only for this button, the program has to make its own.
++                let child = Command::new("sh")
++                    .arg("-c")
++                    .arg(format!("exec {}", self.command))
++                    .env_remove("WAYLAND_SOCKET")
++                    .env_remove("X_PRIVILEGED_WAYLAND_SOCKET")
++                    .spawn();
++                if let Ok(mut child) = child {
++                    std::thread::spawn(move || child.wait());
++                }
++                Task::none()
++            }
++            Msg::Surface(action) => cosmic::task::message(cosmic::Action::Surface(action)),
++        }
++    }
++
++    fn view(&self) -> Element<'_, Msg> {
++        let applet = &self.core.applet;
++        let symbolic = self.icon.symbolic;
++        let (size, _) = applet.suggested_size(symbolic);
++        let (major, minor) = applet.suggested_padding(symbolic);
++        let button = applet
++            .icon_button_from_handle(self.icon.clone())
++            .width(Length::Fixed(f32::from((size + 2 * major).saturating_sub(self.trim))))
++            .height(Length::Fixed(f32::from(size + 2 * minor)))
++            .on_press(Msg::Press);
++        let button =
++            applet.applet_tooltip::<Msg>(button, self.name.clone(), false, Msg::Surface, None);
++        applet
++            .autosize_window(container(button).padding(padding::left(self.left)))
++            .into()
++    }
++
++    fn view_window(&self, _id: cosmic::iced::window::Id) -> Element<'_, Msg> {
++        cosmic::widget::text("").into()
++    }
++}
++
++fn main() -> cosmic::iced::Result {
++    cosmic_ext_applet_status_hub::drop_unusable_privileged_socket();
++    cosmic::applet::run::<Button>(std::env::args().skip(1).collect())
++}
