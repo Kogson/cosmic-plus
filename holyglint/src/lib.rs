@@ -410,7 +410,20 @@ impl Page {
             widget::tooltip::Position::Top,
         );
 
-        let pairs: [[Element<'_, Message>; 2]; 5] = [
+        let range = widget::tooltip(
+            slider("Range", Light::RANGE, light.range, |l, v| l.range = v),
+            widget::text::body("How far the light reaches, 100 % is the height of the screen"),
+            widget::tooltip::Position::Top,
+        );
+        let falloff = widget::tooltip(
+            slider("Falloff", Light::FALLOFF, light.falloff, |l, v| {
+                l.falloff = v
+            }),
+            widget::text::body("How much darker it gets with distance, 100 % is like real light"),
+            widget::tooltip::Position::Top,
+        );
+
+        let pairs: [[Element<'_, Message>; 2]; 6] = [
             [
                 slider("Brightness", 0.0..=1.0, light.brightness, |l, v| {
                     l.brightness = v
@@ -418,6 +431,7 @@ impl Page {
                 .into(),
                 slider("Length", Light::LENGTH, light.length, |l, v| l.length = v).into(),
             ],
+            [range.into(), falloff.into()],
             [
                 slider("Reflection", 0.0..=1.0, light.reflection, |l, v| {
                     l.reflection = v

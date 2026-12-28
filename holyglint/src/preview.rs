@@ -233,7 +233,7 @@ fn snap(screen: Rectangle, place: [f32; 2]) -> [f32; 2] {
     [near(place[0], screen.width), near(place[1], screen.height)]
 }
 
-/// 1 up to `start`, 0 from `end` on. This and the two below do the same as cosmic-comp's rounded_outline.frag.
+/// 1 up to `start`, 0 from `end` on. This, the two below and [`Light::arrives`] do the same as cosmic-comp's rounded_outline.frag.
 fn fade(value: f32, start: f32, end: f32) -> f32 {
     let t = ((value - start) / (end - start)).clamp(0.0, 1.0);
     1.0 - t * t * (3.0 - 2.0 * t)
@@ -255,7 +255,12 @@ fn shine(lights: &[Light], shape: Rectangle, at: Point) -> ([f32; 3], f32) {
         let ([x, y], reach) = light.spot([shape.width, shape.height], from_corner);
         let spot = Point::new(shape.x + x, shape.y + y);
         let opposite = Point::new(shape.x + shape.width - x, shape.y + shape.height - y);
+        let lamp = Point::new(
+            light.place[0] * SCREEN.width,
+            light.place[1] * SCREEN.height,
+        );
         let shine = light.brightness
+            * light.arrives(at.distance(lamp) / SCREEN.height)
             * glow(at, spot, reach).max(light.reflection * glow(at, opposite, reach));
         for (color, own) in colors.iter_mut().zip(light.color) {
             *color += own * shine;
@@ -647,6 +652,7 @@ mod tests {
             place: [x, 0.0],
             brightness: 0.5,
             reflection: 0.0,
+            falloff: 0.0,
             color,
             ..Default::default()
         };
@@ -660,6 +666,14 @@ mod tests {
         let apart = [light(0.0, red), light(1.0, blue)];
         assert_eq!(shine(&apart, shape, Point::new(400.0, 300.0)).0, red);
         assert_eq!(shine(&apart, shape, Point::new(1200.0, 300.0)).0, blue);
+        // the lamp is 300 of 900 above this point
+        let real = Light {
+            falloff: 1.0,
+            range: 300.0 / 900.0,
+            ..light(0.5, red)
+        };
+        let (_, cover) = shine(&[real], shape, top);
+        assert!((cover - 0.25).abs() < 1e-4, "{cover}");
     }
 
     #[test]

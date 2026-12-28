@@ -138,7 +138,7 @@ pub static ACTIVE_GROUP_COLOR: [f32; 3] = [0.58, 0.922, 0.922];
 pub static GLINT: LazyLock<parking_lot::RwLock<GlintConfig>> = LazyLock::new(Default::default);
 
 thread_local! {
-    /// The lights for the output being drawn, with their places in its pixels
+    /// The lights for the output being drawn, with their places and ranges in its pixels
     static FRAME_LIGHTS: Cell<[Option<Light>; GlintConfig::MAX_LIGHTS]> = Cell::default();
 }
 
@@ -150,21 +150,25 @@ struct Glint {
     color: [f32; 3],
     brightness: f32,
     reflection: f32,
+    place: [f32; 2],
+    range: f32,
+    falloff: f32,
 }
 
 impl Glint {
     fn on(geo: Rectangle<i32, Local>, light: Light) -> Self {
         let [x, y] = light.place;
-        let (spot, reach) = light.spot(
-            [geo.size.w as f32, geo.size.h as f32],
-            [x - geo.loc.x as f32, y - geo.loc.y as f32],
-        );
+        let place = [x - geo.loc.x as f32, y - geo.loc.y as f32];
+        let (spot, reach) = light.spot([geo.size.w as f32, geo.size.h as f32], place);
         Self {
             spot,
             reach,
             color: light.color,
             brightness: light.brightness,
             reflection: light.reflection,
+            place,
+            range: light.range,
+            falloff: light.falloff,
         }
     }
 }
@@ -418,6 +422,10 @@ impl IndicatorShader {
                         "light_colors",
                         columns(glints.map(|g| [g.color[0], g.color[1], g.color[2], g.reflection])),
                     ),
+                    Uniform::new(
+                        "light_lamps",
+                        columns(glints.map(|g| [g.place[0], g.place[1], g.range, g.falloff])),
+                    ),
                 ],
                 Kind::Unspecified,
             );
@@ -536,6 +544,7 @@ pub fn init_shaders(renderer: &mut GlesRenderer) -> Result<(), GlesError> {
             UniformName::new("open_below", UniformType::_1f),
             UniformName::new("lights", UniformType::Matrix4x4),
             UniformName::new("light_colors", UniformType::Matrix4x4),
+            UniformName::new("light_lamps", UniformType::Matrix4x4),
         ],
     )?;
     let rectangle_shader = renderer.compile_custom_pixel_shader(
@@ -882,7 +891,12 @@ where
         for (slot, light) in lights.iter_mut().zip(&glint.lights) {
             let [x, y] = light.place;
             let place = [x * output_size.w as f32, y * output_size.h as f32];
-            *slot = Some(Light { place, ..*light });
+            let range = light.range * output_size.h as f32;
+            *slot = Some(Light {
+                place,
+                range,
+                ..*light
+            });
         }
     }
     std::mem::drop(glint);

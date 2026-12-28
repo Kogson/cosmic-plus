@@ -8,6 +8,7 @@ You change it in the HolyGlint app, and the desktop follows right away:
 
 - **Lights:** up to 4, each with its own place, look, and things it shines on
 - **Look:** your own color, brightness and length
+- **Distance:** light gets darker the farther it travels, like real light. You choose how far it reaches and how strongly it fades
 - **Reflection:** a second, weaker glint on the opposite side
 - **Place:** drag a light to any place on a small copy of your desktop, with center lines it can snap to, or set it with two sliders
 - **Where:** windows, the bar and popups, each on or off
@@ -61,6 +62,8 @@ Open **HolyGlint** from the app library. Changes show up immediately and are sav
 To place the light, drag the dot in the preview, or use **Light X** and **Light Y**. **Center lines** shows the middle of the screen. While it is on, the dot snaps to a line when you get close.
 
 **+** next to **Lights** adds another light. The options below belong to the light that is selected, and you can select one in the list or by clicking its dot. Where two lights meet, the glint gets brighter and their colors mix.
+
+**Range** is how far a light reaches, and **Falloff** is how much darker it gets on the way. With a falloff of 0 %, every window is lit the same, no matter how far away it is.
 
 **Pick from screen** takes any color you can see. The magnifier is live, so you can also pick from a video. Click to take the color, or press Esc to cancel.
 

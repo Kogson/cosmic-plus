@@ -15,6 +15,7 @@ uniform float open_below;
 // one column for each light
 uniform mat4 lights; // where it hits the outline, how far it reaches, brightness
 uniform mat4 light_colors; // and the strength of the reflection
+uniform mat4 light_lamps; // where it is, its range, falloff
 
 float rounding_alpha(vec2 coords, vec2 size, vec4 radius) {
     vec2 center;
@@ -45,6 +46,12 @@ float glow(vec2 coords, vec2 middle, float reach) {
     return 1.0 - smoothstep(0.1, 1.0, distance(coords, middle) / reach);
 }
 
+// The inverse-square law for a lamp that hangs in front of the screen
+float arrives(vec2 coords, vec4 lamp) {
+    vec2 away = (coords - lamp.xy) / lamp.z;
+    return pow(1.0 + dot(away, away), -lamp.w);
+}
+
 // Bright where the outline faces a light, with a fainter reflection opposite.
 // Where lights meet it gets brighter, and their colors mix.
 vec4 glint(vec2 coords) {
@@ -55,7 +62,7 @@ vec4 glint(vec2 coords) {
         vec4 light = lights[i];
         vec4 color = light_colors[i];
         if (light.w > 0.0) {
-            float shine = light.w * max(glow(coords, light.xy, light.z),
+            float shine = light.w * arrives(coords, light_lamps[i]) * max(glow(coords, light.xy, light.z),
                                         color.w * glow(coords, size - light.xy, light.z));
             colors += color.rgb * shine;
             sum += shine;

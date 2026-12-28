@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::ops::RangeInclusive;
+
 use serde::{Deserialize, Serialize};
 
 /// HolyGlint: lights that shine on the outlines of windows, the bar and popups
@@ -23,6 +25,10 @@ pub struct Light {
     pub length: f32,
     /// Strength of the reflection on the opposite side, 0 to 1
     pub reflection: f32,
+    /// At this distance it is half as bright, 1 is the height of the screen
+    pub range: f32,
+    /// How much darker it gets with distance: 0 not at all, 1 like real light
+    pub falloff: f32,
     /// As a fraction of the screen
     pub place: [f32; 2],
     /// Where it shines
@@ -45,6 +51,8 @@ struct File {
     bar: bool,
     bar_outline: bool,
     popups: bool,
+    range: f32,
+    falloff: f32,
     more_lights: Vec<Light>,
 }
 
@@ -55,6 +63,8 @@ impl From<File> for GlintConfig {
             brightness: file.brightness,
             length: file.length,
             reflection: file.reflection,
+            range: file.range,
+            falloff: file.falloff,
             place: file.light,
             windows: file.windows,
             bar: file.bar,
@@ -83,6 +93,8 @@ impl From<GlintConfig> for File {
             bar: first.bar,
             bar_outline: config.bar_outline,
             popups: first.popups,
+            range: first.range,
+            falloff: first.falloff,
             more_lights: lights.collect(),
         }
     }
@@ -111,6 +123,8 @@ impl Default for Light {
             brightness: 1.0,
             length: 1.0,
             reflection: 0.5,
+            range: 1.0,
+            falloff: 1.0,
             place: [0.5, 0.0],
             windows: true,
             bar: true,
@@ -134,34 +148,39 @@ impl GlintConfig {
 }
 
 impl Light {
-    pub const LENGTH: std::ops::RangeInclusive<f32> = 0.25..=3.0;
+    pub const LENGTH: RangeInclusive<f32> = 0.25..=3.0;
+    pub const RANGE: RangeInclusive<f32> = 0.1..=3.0;
+    pub const FALLOFF: RangeInclusive<f32> = 0.0..=2.0;
 
     fn clamped(self) -> Self {
         let normal = Self::default();
-        let limit = |value: f32, min: f32, max: f32, normal: f32| {
+        let limit = |value: f32, range: RangeInclusive<f32>, normal: f32| {
             if value.is_nan() {
                 normal
             } else {
-                value.clamp(min, max)
+                value.clamp(*range.start(), *range.end())
             }
         };
-        let unit = |value, normal| limit(value, 0.0, 1.0, normal);
+        let unit = |value, normal| limit(value, 0.0..=1.0, normal);
         Self {
             color: self.color.map(|c| unit(c, 1.0)),
             brightness: unit(self.brightness, normal.brightness),
-            length: limit(
-                self.length,
-                *Self::LENGTH.start(),
-                *Self::LENGTH.end(),
-                normal.length,
-            ),
+            length: limit(self.length, Self::LENGTH, normal.length),
             reflection: unit(self.reflection, normal.reflection),
+            range: limit(self.range, Self::RANGE, normal.range),
+            falloff: limit(self.falloff, Self::FALLOFF, normal.falloff),
             place: [
                 unit(self.place[0], normal.place[0]),
                 unit(self.place[1], normal.place[1]),
             ],
             ..self
         }
+    }
+
+    /// How much of it arrives at this distance, which is measured like the range.
+    /// With a falloff of 1 that is the inverse-square law for a lamp that hangs `range` in front of the screen.
+    pub fn arrives(&self, distance: f32) -> f32 {
+        (1.0 + (distance / self.range).powi(2)).powf(-self.falloff)
     }
 
     /// Where the glint sits on an outline of this size, and how far it reaches from there.
@@ -191,6 +210,8 @@ mod tests {
             brightness: f32::INFINITY,
             length: 0.0,
             reflection: f32::NAN,
+            range: 0.0,
+            falloff: f32::NAN,
             place: [-3.0, f32::NAN],
             ..Default::default()
         }
@@ -198,6 +219,7 @@ mod tests {
         assert_eq!(broken.color, [1.0, 0.0, 1.0]);
         assert_eq!((broken.brightness, broken.length), (1.0, 0.25));
         assert_eq!((broken.reflection, broken.place), (0.5, [0.0, 0.0]));
+        assert_eq!((broken.range, broken.falloff), (0.1, 1.0));
         assert_eq!(GlintConfig::default().clamped(), GlintConfig::default());
 
         let crowd = GlintConfig {
@@ -239,6 +261,21 @@ mod tests {
         let saved = ron::to_string(&config).unwrap();
         assert!(saved.starts_with(old), "{saved}");
         assert_eq!(ron::from_str::<GlintConfig>(&saved).unwrap(), config);
+    }
+
+    #[test]
+    fn light_gets_darker_with_distance() {
+        let light = |range, falloff| Light {
+            range,
+            falloff,
+            ..Default::default()
+        };
+        let real = light(0.5, 1.0);
+        assert_eq!([0.0, 0.5, 1.0].map(|d| real.arrives(d)), [1.0, 0.5, 0.2]);
+        // far away, twice the distance is a quarter of the light
+        assert!((real.arrives(20.0) / real.arrives(40.0) - 4.0).abs() < 0.01);
+        assert_eq!(light(0.1, 0.0).arrives(3.0), 1.0);
+        assert!(light(0.5, 2.0).arrives(1.0) < real.arrives(1.0));
     }
 
     #[test]
