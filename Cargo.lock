@@ -2574,8 +2574,12 @@ dependencies = [
  "cosmic-comp-config",
  "image",
  "libcosmic",
+ "rustix 1.1.6",
  "serde",
  "tokio",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
 ]
 
 [[package]]

@@ -126,8 +126,7 @@ impl Picker {
                 .on_close(Message::ShowPicker(false));
         }
 
-        let mut row = widget::row::with_capacity(5)
-            .push(widget::text::body("Color").width(Length::Fill))
+        let mut row = widget::row::with_capacity(4)
             .align_y(Alignment::Center)
             .spacing(space.space_xs);
         for (index, name) in ["R", "G", "B"].into_iter().enumerate() {

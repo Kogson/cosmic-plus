@@ -24,8 +24,12 @@ glint on/off, color, brightness, length, reflection, light position (drag a dot 
 **Order of the new menu**, each step is tried out before the next one:
 1. Compact menu: no presets, preview at the bottom, Reset, sliders for the light.
 2. Color picker: R, G and B as numbers from 0 to 255, and a color field with a hue strip that opens below the color, so it takes no space. Replaces White/Custom and COSMIC's picker.
-3. Pick from screen: takes any color that is on the screen right now. A magnifier at the top left of the cursor shows the live pixels and the color under it, and moves to another side where it would not fit. A click takes the color, Esc cancels. The app captures the screen itself, which COSMIC allows for apps that are not sandboxed.
-4. More options: softness, length and color of the reflection, color and fade of the bar outline, and own looks. Windows, bar and popups follow "Everywhere" until they get their own look. All of them still share one light, and settings saved by older versions keep working. The display program has to learn these, so they need a new login.
+3. Pick from screen: takes any color that is on the screen right now. A magnifier at the top left of the cursor shows the live pixels and the color under it, and moves to another side where it would not fit. A click takes the color, Esc or a right click cancels. The app captures the screen itself, which COSMIC allows for apps that are not sandboxed.
+4. Several lights, up to 4. Each has its own position, color, brightness, length and reflection, and switches for where it shines (windows, bar, popups). That replaces separate looks for windows, bar and popups. The old settings become the first light.
+5. Lights that follow the wallpaper: a light picked from the wallpaper is only on while its color is really there, for example the red eyes of a character who blinks in a video. It watches the wallpaper behind the windows, so covering the spot does not switch it off. It looks for the color in a small area, because things in videos drift a little (up to 17 pixels in the one it was made for), and compares colors instead of brightness, because closed eyelids are brighter than red eyes. The display program does this, so it works without the app.
+6. More options: softness, length and color of the reflection, color and fade of the bar outline.
+
+Steps 4 to 6 change the display program, so they need a new login.
 
 Everything that is drawn while something is dragged has to be fast: iced draws on the processor here. The preview and the color field are therefore one finished picture each, and the wallpaper is kept in exactly the size it is shown.
 

@@ -4,6 +4,7 @@
 //! The display program watches the same settings and follows every change right away.
 
 mod color;
+mod pick;
 mod preview;
 mod wallpaper;
 mod windows;
@@ -36,6 +37,9 @@ pub enum Message {
     Windows(windows::Change),
     ShowPicker(bool),
     Color(color::Change),
+    PickFromScreen,
+    /// `None` if it was canceled
+    Picked(Result<Option<[f32; 3]>, String>),
     Save,
     /// The settings on the disk are different now, maybe from another window.
     Changed,
@@ -55,6 +59,7 @@ pub struct Page {
     windows: windows::Windows,
     picker: color::Picker,
     show_picker: bool,
+    picking: bool,
     save_pending: bool,
     problem: Option<String>,
     wallpaper_path: Option<PathBuf>,
@@ -148,6 +153,7 @@ impl Page {
             windows: Default::default(),
             picker: color::Picker::new(glint.color),
             show_picker: false,
+            picking: false,
             save_pending: false,
             problem,
             wallpaper_path: None,
@@ -198,6 +204,28 @@ impl Page {
                     color,
                     ..self.glint
                 })
+            }
+            Message::PickFromScreen => {
+                self.picking = true;
+                self.show_picker = false;
+                cosmic::task::future(async {
+                    let picked = tokio::task::spawn_blocking(pick::pick).await;
+                    Message::Picked(picked.unwrap_or_else(|err| Err(err.to_string())))
+                })
+            }
+            Message::Picked(picked) => {
+                self.picking = false;
+                match picked {
+                    Ok(Some(color)) => {
+                        return self.update(Message::Set(GlintConfig {
+                            color,
+                            ..self.glint
+                        }));
+                    }
+                    Ok(None) => {}
+                    Err(problem) => self.problem = Some(problem),
+                }
+                Task::none()
             }
             Message::Save => {
                 self.save();
@@ -362,6 +390,10 @@ impl Page {
             ],
         ];
 
+        let pick = widget::button::text("Pick from screen")
+            .on_press_maybe((!self.picking).then_some(Message::PickFromScreen));
+        let name = option("Color", pick.into());
+        let color = self.picker.view(glint.color, self.show_picker);
         let mut list = widget::list_column()
             .list_item_padding([space.space_xxs / 2, space.space_s])
             .add(
@@ -371,8 +403,13 @@ impl Page {
                     .push(toggler(glint.enabled, |g, on| g.enabled = on))
                     .align_y(Alignment::Center)
                     .spacing(space.space_m),
-            )
-            .add(self.picker.view(glint.color, self.show_picker));
+            );
+        list = if wide {
+            list.add(name.push(color).spacing(space.space_xs))
+        } else {
+            list.add(name)
+                .add(widget::container(color).align_right(Length::Fill))
+        };
         for [left, right] in pairs {
             list = if wide {
                 list.add(
