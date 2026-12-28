@@ -1,3 +1,4 @@
+use cosmic_comp_config::glint::Light;
 use smithay::{
     backend::renderer::{
         ImportAll, Renderer,
@@ -37,14 +38,15 @@ pub fn push_glint<R>(
     R: Renderer + ImportAll + AsGlowRenderer,
     R::TextureId: Clone + 'static,
 {
-    let config = *GLINT.read();
-    let shiny = config.enabled
-        && if bar_line.is_some() {
-            config.bar
-        } else {
-            config.popups
-        };
+    let shines: fn(&Light) -> bool = if bar_line.is_some() {
+        |light| light.bar
+    } else {
+        |light| light.popups
+    };
+    let config = GLINT.read();
+    let shiny = config.enabled && config.lights.iter().any(shines);
     let line = bar_line.filter(|_| config.bar_outline);
+    drop(config);
     if !(shiny || line.is_some()) || radii == [0; 4] || geometry.is_empty() {
         return;
     }
@@ -66,7 +68,7 @@ pub fn push_glint<R>(
             alpha,
             scale,
             line,
-            shiny,
+            shines,
         ))
         .into(),
     );

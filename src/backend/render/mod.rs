@@ -50,7 +50,7 @@ use crate::{
 };
 
 use cosmic::Theme;
-use cosmic_comp_config::glint::GlintConfig;
+use cosmic_comp_config::glint::{GlintConfig, Light};
 use smithay::{
     backend::{
         allocator::Fourcc,
@@ -68,7 +68,7 @@ use smithay::{
             },
             gles::{
                 GlesError, GlesPixelProgram, GlesRenderer, GlesTexProgram, GlesTexture, Uniform,
-                UniformName, UniformType,
+                UniformName, UniformType, UniformValue,
                 element::{PixelShaderElement, TextureShaderElement},
             },
             glow::GlowRenderer,
@@ -138,11 +138,11 @@ pub static ACTIVE_GROUP_COLOR: [f32; 3] = [0.58, 0.922, 0.922];
 pub static GLINT: LazyLock<parking_lot::RwLock<GlintConfig>> = LazyLock::new(Default::default);
 
 thread_local! {
-    /// Glint settings and the light's position for the output being drawn
-    static FRAME_GLINT: Cell<(GlintConfig, [f32; 2])> = Cell::default();
+    /// The lights for the output being drawn, with their places in its pixels
+    static FRAME_LIGHTS: Cell<[Option<Light>; GlintConfig::MAX_LIGHTS]> = Cell::default();
 }
 
-/// What the outline shader needs to draw the glint. The default draws none.
+/// What the outline shader needs to draw the glint of one light. The default draws none.
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Glint {
     spot: [f32; 2],
@@ -153,22 +153,28 @@ struct Glint {
 }
 
 impl Glint {
-    fn on(geo: Rectangle<i32, Local>) -> Self {
-        let (config, light) = FRAME_GLINT.get();
-        if !config.enabled {
-            return Self::default();
-        }
-        let (spot, reach) = config.spot(
+    fn on(geo: Rectangle<i32, Local>, light: Light) -> Self {
+        let [x, y] = light.place;
+        let (spot, reach) = light.spot(
             [geo.size.w as f32, geo.size.h as f32],
-            [light[0] - geo.loc.x as f32, light[1] - geo.loc.y as f32],
+            [x - geo.loc.x as f32, y - geo.loc.y as f32],
         );
         Self {
             spot,
             reach,
-            color: config.color,
-            brightness: config.brightness,
-            reflection: config.reflection,
+            color: light.color,
+            brightness: light.brightness,
+            reflection: light.reflection,
         }
+    }
+}
+
+fn columns(lights: [[f32; 4]; GlintConfig::MAX_LIGHTS]) -> UniformValue {
+    let mut matrix = [0.0; 16];
+    matrix.copy_from_slice(lights.as_flattened());
+    UniformValue::Matrix4x4 {
+        matrices: vec![matrix],
+        transpose: false,
     }
 }
 
@@ -234,7 +240,7 @@ struct IndicatorSettings {
     scale: f64,
     base: f32,
     open_below: bool,
-    glint: Glint,
+    glints: [Glint; GlintConfig::MAX_LIGHTS],
 }
 type IndicatorCache = RefCell<HashMap<Key, (IndicatorSettings, PixelShaderElement)>>;
 
@@ -301,7 +307,7 @@ impl IndicatorShader {
             color,
             1.0,
             false,
-            FRAME_GLINT.get().0.windows,
+            |light| light.windows,
         )
     }
 
@@ -315,7 +321,7 @@ impl IndicatorShader {
         alpha: f32,
         scale: f64,
         line: Option<[f32; 3]>,
-        shiny: bool,
+        shines: fn(&Light) -> bool,
     ) -> PixelShaderElement {
         Self::build(
             renderer,
@@ -328,7 +334,7 @@ impl IndicatorShader {
             line.unwrap_or_default(),
             if line.is_some() { 1.0 } else { 0.0 },
             line.is_some(),
-            shiny,
+            shines,
         )
     }
 
@@ -343,13 +349,12 @@ impl IndicatorShader {
         color: [f32; 3],
         base: f32,
         open_below: bool,
-        shiny: bool,
+        shines: fn(&Light) -> bool,
     ) -> PixelShaderElement {
-        let glint = if shiny {
-            Glint::on(geo)
-        } else {
-            Glint::default()
-        };
+        let glints = FRAME_LIGHTS.get().map(|light| {
+            let light = light.filter(shines);
+            light.map_or_else(Glint::default, |light| Glint::on(geo, light))
+        });
         let settings = IndicatorSettings {
             thickness,
             outer_radius,
@@ -358,7 +363,7 @@ impl IndicatorShader {
             color,
             base,
             open_below,
-            glint,
+            glints,
         };
 
         let user_data = Borrow::<GlesRenderer>::borrow(renderer.glow_renderer())
@@ -405,11 +410,14 @@ impl IndicatorShader {
                     Uniform::new("scale", scale as f32),
                     Uniform::new("base", base),
                     Uniform::new("open_below", if open_below { 1.0_f32 } else { 0.0 }),
-                    Uniform::new("spot", glint.spot),
-                    Uniform::new("reach", glint.reach),
-                    Uniform::new("glint_color", glint.color),
-                    Uniform::new("brightness", glint.brightness),
-                    Uniform::new("reflection", glint.reflection),
+                    Uniform::new(
+                        "lights",
+                        columns(glints.map(|g| [g.spot[0], g.spot[1], g.reach, g.brightness])),
+                    ),
+                    Uniform::new(
+                        "light_colors",
+                        columns(glints.map(|g| [g.color[0], g.color[1], g.color[2], g.reflection])),
+                    ),
                 ],
                 Kind::Unspecified,
             );
@@ -526,11 +534,8 @@ pub fn init_shaders(renderer: &mut GlesRenderer) -> Result<(), GlesError> {
             UniformName::new("radius", UniformType::_4f),
             UniformName::new("base", UniformType::_1f),
             UniformName::new("open_below", UniformType::_1f),
-            UniformName::new("spot", UniformType::_2f),
-            UniformName::new("reach", UniformType::_1f),
-            UniformName::new("glint_color", UniformType::_3f),
-            UniformName::new("brightness", UniformType::_1f),
-            UniformName::new("reflection", UniformType::_1f),
+            UniformName::new("lights", UniformType::Matrix4x4),
+            UniformName::new("light_colors", UniformType::Matrix4x4),
         ],
     )?;
     let rectangle_shader = renderer.compile_custom_pixel_shader(
@@ -868,17 +873,20 @@ where
     let theme = shell_ref.theme().clone();
     let blur_strength = (theme.cosmic().frosted as u8 + 1) as usize;
     let scale = output.current_scale().fractional_scale();
-    let glint = *GLINT.read();
     let output_size = output.geometry().size;
     let hint = crate::theme::active_window_hint(theme.cosmic());
     let bar_line = [hint.red, hint.green, hint.blue];
-    FRAME_GLINT.set((
-        glint,
-        [
-            glint.light[0] * output_size.w as f32,
-            glint.light[1] * output_size.h as f32,
-        ],
-    ));
+    let mut lights = [None; GlintConfig::MAX_LIGHTS];
+    let glint = GLINT.read();
+    if glint.enabled {
+        for (slot, light) in lights.iter_mut().zip(&glint.lights) {
+            let [x, y] = light.place;
+            let place = [x * output_size.w as f32, y * output_size.h as f32];
+            *slot = Some(Light { place, ..*light });
+        }
+    }
+    std::mem::drop(glint);
+    FRAME_LIGHTS.set(lights);
     // we don't want to hold a shell lock across `cursor_elements`,
     // that is prone to deadlock with the main-thread on some grabs.
     std::mem::drop(shell_ref);

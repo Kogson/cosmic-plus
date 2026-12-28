@@ -12,11 +12,9 @@ uniform vec4 radius;
 uniform float scale;
 uniform float base;
 uniform float open_below;
-uniform vec2 spot;
-uniform float reach;
-uniform vec3 glint_color;
-uniform float brightness;
-uniform float reflection;
+// one column for each light
+uniform mat4 lights; // where it hits the outline, how far it reaches, brightness
+uniform mat4 light_colors; // and the strength of the reflection
 
 float rounding_alpha(vec2 coords, vec2 size, vec4 radius) {
     vec2 center;
@@ -43,13 +41,28 @@ float rounding_alpha(vec2 coords, vec2 size, vec4 radius) {
     return 1.0 - smoothstep(r - half_px, r + half_px, dist);
 }
 
-float glow(vec2 coords, vec2 middle) {
+float glow(vec2 coords, vec2 middle, float reach) {
     return 1.0 - smoothstep(0.1, 1.0, distance(coords, middle) / reach);
 }
 
-// Bright where the outline faces the light, with a fainter reflection opposite.
-float glint(vec2 coords) {
-    return brightness * max(glow(coords, spot), reflection * glow(coords, size - spot));
+// Bright where the outline faces a light, with a fainter reflection opposite.
+// Where lights meet it gets brighter, and their colors mix.
+vec4 glint(vec2 coords) {
+    vec3 colors = vec3(0.0);
+    float sum = 0.0;
+    float dark = 1.0;
+    for (int i = 0; i < 4; i++) {
+        vec4 light = lights[i];
+        vec4 color = light_colors[i];
+        if (light.w > 0.0) {
+            float shine = light.w * max(glow(coords, light.xy, light.z),
+                                        color.w * glow(coords, size - light.xy, light.z));
+            colors += color.rgb * shine;
+            sum += shine;
+            dark *= 1.0 - shine;
+        }
+    }
+    return sum > 0.0 ? vec4(colors / sum, 1.0 - dark) : vec4(0.0);
 }
 
 void main() {
@@ -74,8 +87,10 @@ void main() {
     float line_alpha = outer_alpha * inner_alpha;
     if (open_below > 0.0)
         line_alpha *= 1.0 - smoothstep(0.5, 0.9, v_coords.y);
-    if (thickness > 0.0 && line_alpha > 0.0 && brightness > 0.0)
-        line_color = mix(line_color, vec4(glint_color, 1.0) * alpha, glint(v_coords * size));
+    if (thickness > 0.0 && line_alpha > 0.0) {
+        vec4 shine = glint(v_coords * size);
+        line_color = mix(line_color, vec4(shine.rgb, 1.0) * alpha, shine.a);
+    }
     vec4 mix_color = line_color * line_alpha;
 
     #if defined(DEBUG_FLAGS)

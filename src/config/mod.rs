@@ -193,7 +193,7 @@ impl Config {
                 c
             });
 
-        *crate::backend::render::GLINT.write() = cosmic_comp_config.glint.clamped();
+        *crate::backend::render::GLINT.write() = cosmic_comp_config.glint.clone().clamped();
 
         // `cursor_hide_timeout` was replaced by the grouped `cursor_hide` key.
         // Seed the new key once so configs hand-edited before the rename keep
@@ -1023,8 +1023,8 @@ fn config_changed(config: cosmic_config::Config, keys: Vec<String>, state: &mut 
             "glint" => {
                 let new = get_config::<GlintConfig>(&config, "glint");
                 if new != state.common.config.cosmic_conf.glint {
+                    *crate::backend::render::GLINT.write() = new.clone().clamped();
                     state.common.config.cosmic_conf.glint = new;
-                    *crate::backend::render::GLINT.write() = new.clamped();
                     for output in state.common.shell.read().outputs() {
                         state.backend.schedule_render(output);
                     }

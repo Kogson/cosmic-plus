@@ -2,11 +2,20 @@
 
 use serde::{Deserialize, Serialize};
 
-/// HolyGlint: light that shines on the outlines of windows, the bar and popups
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+/// HolyGlint: lights that shine on the outlines of windows, the bar and popups
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "File", into = "File")]
 pub struct GlintConfig {
     pub enabled: bool,
+    /// A line around the bar that is open below, for bars without an outline of their own
+    pub bar_outline: bool,
+    /// At least one, and up to [`Self::MAX_LIGHTS`]
+    pub lights: Vec<Light>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Light {
     pub color: [f32; 3],
     /// 0 to 1
     pub brightness: f32,
@@ -14,37 +23,120 @@ pub struct GlintConfig {
     pub length: f32,
     /// Strength of the reflection on the opposite side, 0 to 1
     pub reflection: f32,
-    /// Where the light is, as a fraction of the screen
-    pub light: [f32; 2],
+    /// As a fraction of the screen
+    pub place: [f32; 2],
+    /// Where it shines
     pub windows: bool,
     pub bar: bool,
-    /// A line around the bar that is open below, for bars without an outline of their own
-    pub bar_outline: bool,
     pub popups: bool,
+}
+
+/// What is saved. The first light is not in a list, so versions that know only one can read it too.
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
+struct File {
+    enabled: bool,
+    color: [f32; 3],
+    brightness: f32,
+    length: f32,
+    reflection: f32,
+    light: [f32; 2],
+    windows: bool,
+    bar: bool,
+    bar_outline: bool,
+    popups: bool,
+    more_lights: Vec<Light>,
+}
+
+impl From<File> for GlintConfig {
+    fn from(file: File) -> Self {
+        let first = Light {
+            color: file.color,
+            brightness: file.brightness,
+            length: file.length,
+            reflection: file.reflection,
+            place: file.light,
+            windows: file.windows,
+            bar: file.bar,
+            popups: file.popups,
+        };
+        Self {
+            enabled: file.enabled,
+            bar_outline: file.bar_outline,
+            lights: [vec![first], file.more_lights].concat(),
+        }
+    }
+}
+
+impl From<GlintConfig> for File {
+    fn from(config: GlintConfig) -> Self {
+        let mut lights = config.lights.into_iter();
+        let first = lights.next().unwrap_or_default();
+        Self {
+            enabled: config.enabled,
+            color: first.color,
+            brightness: first.brightness,
+            length: first.length,
+            reflection: first.reflection,
+            light: first.place,
+            windows: first.windows,
+            bar: first.bar,
+            bar_outline: config.bar_outline,
+            popups: first.popups,
+            more_lights: lights.collect(),
+        }
+    }
+}
+
+impl Default for File {
+    fn default() -> Self {
+        GlintConfig::default().into()
+    }
 }
 
 impl Default for GlintConfig {
     fn default() -> Self {
         Self {
             enabled: true,
+            bar_outline: false,
+            lights: vec![Light::default()],
+        }
+    }
+}
+
+impl Default for Light {
+    fn default() -> Self {
+        Self {
             color: [1.0; 3],
             brightness: 1.0,
             length: 1.0,
             reflection: 0.5,
-            light: [0.5, 0.0],
+            place: [0.5, 0.0],
             windows: true,
             bar: true,
-            bar_outline: false,
             popups: true,
         }
     }
 }
 
 impl GlintConfig {
-    pub const LENGTH: std::ops::RangeInclusive<f32> = 0.25..=3.0;
+    /// As many as cosmic-comp's rounded_outline.frag draws
+    pub const MAX_LIGHTS: usize = 4;
 
     /// The file can be edited by hand, so nothing in it is trusted to be in range.
-    pub fn clamped(self) -> Self {
+    pub fn clamped(mut self) -> Self {
+        self.lights.truncate(Self::MAX_LIGHTS);
+        for light in &mut self.lights {
+            *light = light.clamped();
+        }
+        self
+    }
+}
+
+impl Light {
+    pub const LENGTH: std::ops::RangeInclusive<f32> = 0.25..=3.0;
+
+    fn clamped(self) -> Self {
         let normal = Self::default();
         let limit = |value: f32, min: f32, max: f32, normal: f32| {
             if value.is_nan() {
@@ -64,9 +156,9 @@ impl GlintConfig {
                 normal.length,
             ),
             reflection: unit(self.reflection, normal.reflection),
-            light: [
-                unit(self.light[0], normal.light[0]),
-                unit(self.light[1], normal.light[1]),
+            place: [
+                unit(self.place[0], normal.place[0]),
+                unit(self.place[1], normal.place[1]),
             ],
             ..self
         }
@@ -94,50 +186,78 @@ mod tests {
 
     #[test]
     fn broken_values_are_limited() {
-        let broken = GlintConfig {
+        let broken = Light {
             color: [f32::NAN, -5.0, 1e9],
             brightness: f32::INFINITY,
             length: 0.0,
             reflection: f32::NAN,
-            light: [-3.0, f32::NAN],
+            place: [-3.0, f32::NAN],
             ..Default::default()
         }
         .clamped();
         assert_eq!(broken.color, [1.0, 0.0, 1.0]);
         assert_eq!((broken.brightness, broken.length), (1.0, 0.25));
-        assert_eq!((broken.reflection, broken.light), (0.5, [0.0, 0.0]));
+        assert_eq!((broken.reflection, broken.place), (0.5, [0.0, 0.0]));
         assert_eq!(GlintConfig::default().clamped(), GlintConfig::default());
+
+        let crowd = GlintConfig {
+            lights: vec![Light::default(); 9],
+            ..Default::default()
+        };
+        assert_eq!(crowd.clamped().lights.len(), GlintConfig::MAX_LIGHTS);
     }
 
     #[test]
     fn missing_fields_use_defaults() {
-        let parsed: GlintConfig = ron::from_str("(brightness: 0.5, someday: 3)").unwrap();
+        let parsed: GlintConfig =
+            ron::from_str("(brightness: 0.5, someday: 3, more_lights: [(length: 2.0)])").unwrap();
+        let first = Light {
+            brightness: 0.5,
+            ..Default::default()
+        };
+        let second = Light {
+            length: 2.0,
+            ..Default::default()
+        };
+        assert_eq!(parsed.lights, [first, second]);
+        assert!(parsed.enabled);
+    }
+
+    #[test]
+    fn one_light_is_saved_like_before_there_were_several() {
+        let old = "(enabled:false,color:(1.0,0.5,0.0),brightness:0.62,length:0.95,reflection:0.29,\
+                   light:(0.25,0.75),windows:true,bar:false,bar_outline:true,popups:false";
+        let mut config: GlintConfig = ron::from_str(&format!("{old})")).unwrap();
+        let first = config.lights[0];
         assert_eq!(
-            parsed,
-            GlintConfig {
-                brightness: 0.5,
-                ..Default::default()
-            }
+            (first.place, first.bar, first.popups),
+            ([0.25, 0.75], false, false)
         );
+        assert_eq!((config.enabled, config.bar_outline), (false, true));
+
+        config.lights.push(Light::default());
+        let saved = ron::to_string(&config).unwrap();
+        assert!(saved.starts_with(old), "{saved}");
+        assert_eq!(ron::from_str::<GlintConfig>(&saved).unwrap(), config);
     }
 
     #[test]
     fn spot_faces_the_light() {
         // A 422x298 window with its middle at (380, 460) on a 1280 wide screen, measured in the approved build
-        let ([x, y], reach) = GlintConfig::default().spot([422.0, 298.0], [471.0, -311.0]);
+        let ([x, y], reach) = Light::default().spot([422.0, 298.0], [471.0, -311.0]);
         assert_eq!((x.round(), y.round().abs()), (295.0, 0.0));
         assert_eq!(reach.round(), 216.0);
         // light to the right of it
-        let ([x, y], _) = GlintConfig::default().spot([400.0, 200.0], [900.0, 100.0]);
+        let ([x, y], _) = Light::default().spot([400.0, 200.0], [900.0, 100.0]);
         assert_eq!((x.round(), y.round()), (400.0, 100.0));
     }
 
     #[test]
     fn light_in_the_middle_still_lands_on_the_outline() {
-        let (spot, _) = GlintConfig::default().spot([400.0, 200.0], [200.0, 100.0]);
+        let (spot, _) = Light::default().spot([400.0, 200.0], [200.0, 100.0]);
         assert_eq!(spot, [200.0, 0.0]);
         for size in [[0.0, 0.0], [1.0, 1.0], [5120.0, 48.0]] {
-            let ([x, y], reach) = GlintConfig::default().spot(size, [0.0, 0.0]);
+            let ([x, y], reach) = Light::default().spot(size, [0.0, 0.0]);
             assert!(x.is_finite() && y.is_finite() && reach > 0.0, "{size:?}");
         }
     }

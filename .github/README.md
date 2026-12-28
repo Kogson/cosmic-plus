@@ -1,14 +1,15 @@
 # HolyGlint
 
-A light that glints on the outlines of your [COSMIC](https://system76.com/cosmic) desktop. Windows, the bar and popups all face the same light, so the glint slides along their edges when you move a window or the light.
+A light that glints on the outlines of your [COSMIC](https://system76.com/cosmic) desktop. Windows, the bar and popups all face the same lights, so the glint slides along their edges when you move a window or a light.
 
 ![The light moves around the screen and the glint on every outline follows it](../holyglint/docs/glint.gif)
 
 You change it in the HolyGlint app, and the desktop follows right away:
 
+- **Lights:** up to 4, each with its own place, look, and things it shines on
 - **Look:** your own color, brightness and length
 - **Reflection:** a second, weaker glint on the opposite side
-- **Light:** drag it to any place on a small copy of your desktop, with center lines it can snap to, or set it with two sliders
+- **Place:** drag a light to any place on a small copy of your desktop, with center lines it can snap to, or set it with two sliders
 - **Where:** windows, the bar and popups, each on or off
 - **Bar outline:** a line around the bar that fades out at the bottom, for bars without their own outline
 
@@ -58,6 +59,8 @@ Open **HolyGlint** from the app library. Changes show up immediately and are sav
 ![The HolyGlint app with center lines switched on](../holyglint/docs/screenshot.png)
 
 To place the light, drag the dot in the preview, or use **Light X** and **Light Y**. **Center lines** shows the middle of the screen. While it is on, the dot snaps to a line when you get close.
+
+**+** next to **Lights** adds another light. The options below belong to the light that is selected, and you can select one in the list or by clicking its dot. Where two lights meet, the glint gets brighter and their colors mix.
 
 **Pick from screen** takes any color you can see. The magnifier is live, so you can also pick from a video. Click to take the color, or press Esc to cancel.
 

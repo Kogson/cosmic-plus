@@ -19,7 +19,7 @@ use cosmic::{
     },
     widget::image::Handle,
 };
-use cosmic_comp_config::glint::GlintConfig;
+use cosmic_comp_config::glint::{GlintConfig, Light};
 
 use crate::{
     Message, wallpaper,
@@ -45,7 +45,8 @@ const TOUCH: f32 = 10.0;
 const EDGE: f32 = 5.0;
 
 pub fn view<'a>(
-    glint: GlintConfig,
+    glint: &'a GlintConfig,
+    selected: usize,
     center_lines: bool,
     windows: &'a [Window],
     can_drag: bool,
@@ -58,6 +59,7 @@ pub fn view<'a>(
             .height(Length::Fill),
         Canvas::new(Preview {
             glint,
+            selected,
             center_lines,
             windows,
             can_drag,
@@ -128,7 +130,9 @@ impl canvas::Program<Message, Theme, Renderer> for Backdrop {
 }
 
 struct Preview<'a> {
-    glint: GlintConfig,
+    glint: &'a GlintConfig,
+    /// The light that the options belong to
+    selected: usize,
     center_lines: bool,
     windows: &'a [Window],
     can_drag: bool,
@@ -203,14 +207,14 @@ fn add_button(screen: Rectangle) -> AddButton {
     }
 }
 
-fn dot(screen: Rectangle, light: [f32; 2]) -> Point {
+fn dot(screen: Rectangle, place: [f32; 2]) -> Point {
     Point::new(
-        screen.x + light[0] * screen.width,
-        screen.y + light[1] * screen.height,
+        screen.x + place[0] * screen.width,
+        screen.y + place[1] * screen.height,
     )
 }
 
-fn light_at(screen: Rectangle, cursor: Point) -> [f32; 2] {
+fn place_at(screen: Rectangle, cursor: Point) -> [f32; 2] {
     [
         ((cursor.x - screen.x) / screen.width).clamp(0.0, 1.0),
         ((cursor.y - screen.y) / screen.height).clamp(0.0, 1.0),
@@ -218,18 +222,18 @@ fn light_at(screen: Rectangle, cursor: Point) -> [f32; 2] {
 }
 
 /// Each direction on its own, so the light can also stay in the middle of just one
-fn snap(screen: Rectangle, light: [f32; 2]) -> [f32; 2] {
-    let near = |light: f32, length: f32| {
-        if ((light - 0.5) * length).abs() <= SNAP {
+fn snap(screen: Rectangle, place: [f32; 2]) -> [f32; 2] {
+    let near = |place: f32, length: f32| {
+        if ((place - 0.5) * length).abs() <= SNAP {
             0.5
         } else {
-            light
+            place
         }
     };
-    [near(light[0], screen.width), near(light[1], screen.height)]
+    [near(place[0], screen.width), near(place[1], screen.height)]
 }
 
-/// 1 up to `start`, 0 from `end` on. The ranges below are the same as in cosmic-comp's rounded_outline.frag.
+/// 1 up to `start`, 0 from `end` on. This and the two below do the same as cosmic-comp's rounded_outline.frag.
 fn fade(value: f32, start: f32, end: f32) -> f32 {
     let t = ((value - start) / (end - start)).clamp(0.0, 1.0);
     1.0 - t * t * (3.0 - 2.0 * t)
@@ -237,6 +241,33 @@ fn fade(value: f32, start: f32, end: f32) -> f32 {
 
 fn glow(at: Point, middle: Point, reach: f32) -> f32 {
     fade(at.distance(middle) / reach, 0.1, 1.0)
+}
+
+/// The color of the glint at this point of an outline, and how much of the line below it covers.
+/// Where lights meet it gets brighter, and their colors mix.
+fn shine(lights: &[Light], shape: Rectangle, at: Point) -> ([f32; 3], f32) {
+    let (mut colors, mut sum, mut dark) = ([0.0; 3], 0.0, 1.0);
+    for light in lights {
+        let from_corner = [
+            light.place[0] * SCREEN.width - shape.x,
+            light.place[1] * SCREEN.height - shape.y,
+        ];
+        let ([x, y], reach) = light.spot([shape.width, shape.height], from_corner);
+        let spot = Point::new(shape.x + x, shape.y + y);
+        let opposite = Point::new(shape.x + shape.width - x, shape.y + shape.height - y);
+        let shine = light.brightness
+            * glow(at, spot, reach).max(light.reflection * glow(at, opposite, reach));
+        for (color, own) in colors.iter_mut().zip(light.color) {
+            *color += own * shine;
+        }
+        sum += shine;
+        dark *= 1.0 - shine;
+    }
+    if sum > 0.0 {
+        (colors.map(|color| color / sum), 1.0 - dark)
+    } else {
+        (colors, 0.0)
+    }
 }
 
 /// Points around a rounded rectangle, close enough together to color each piece on its own
@@ -282,7 +313,7 @@ fn cross(frame: &mut Frame, at: Point, arm: Vector, color: Color) {
 /// What the mouse can do something with
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Target {
-    Light,
+    Light(usize),
     Add,
     Close(u32),
     Window(Window, Edges),
@@ -290,15 +321,25 @@ enum Target {
 
 /// What is being dragged, and what it was like when that started. The preview itself can be a few messages behind.
 enum Drag {
-    /// From the mouse to the middle of the dot
-    Light(Vector),
+    /// Which one, and from the mouse to the middle of its dot
+    Light(usize, Vector),
     Window(Window, Edges, Point),
 }
 
 impl Preview<'_> {
+    /// From below to the top, where the selected one is
+    fn lights(&self) -> impl DoubleEndedIterator<Item = usize> {
+        let others = (0..self.glint.lights.len()).filter(|&light| light != self.selected);
+        others.chain([self.selected])
+    }
+
     fn target(&self, screen: Rectangle, at: Point) -> Option<Target> {
-        if at.distance(dot(screen, self.glint.light)) <= TOUCH {
-            return Some(Target::Light);
+        let touched = |&index: &usize| {
+            let place = self.glint.lights[index].place;
+            at.distance(dot(screen, place)) <= TOUCH
+        };
+        if let Some(light) = self.lights().rev().find(touched) {
+            return Some(Target::Light(light));
         }
         if add_button(screen).area.expand(4.0).contains(at) {
             return Some(Target::Add);
@@ -327,47 +368,38 @@ impl Preview<'_> {
             Path::rounded_rectangle(area.position(), area.size(), radius.into())
         };
         let windows = self.windows.iter().map(|window| {
-            let shiny = if window.popup {
-                glint.popups
+            let shines: fn(&Light) -> bool = if window.popup {
+                |light| light.popups
             } else {
-                glint.windows
+                |light| light.windows
             };
-            (shiny, false, true, window.area, 24.0)
+            (shines, false, true, window.area, 24.0)
         });
-        let bar = (glint.bar, glint.bar_outline, false, BAR, 35.0);
+        let bar_shines: fn(&Light) -> bool = |light| light.bar;
+        let bar = (bar_shines, glint.bar_outline, false, BAR, 35.0);
         let text = Color::from(cosmic.on_bg_color());
-        for (shiny, open_below, closeable, shape, radius) in windows.chain([bar]) {
+        for (shines, open_below, closeable, shape, radius) in windows.chain([bar]) {
             let on_screen = shown(area, shape);
             frame.fill(
                 &round(on_screen, radius * scale),
                 Color::from(cosmic.background(false).base),
             );
 
-            let light = [
-                glint.light[0] * SCREEN.width - shape.x,
-                glint.light[1] * SCREEN.height - shape.y,
-            ];
-            let ([x, y], reach) = glint.spot([shape.width, shape.height], light);
-            let spot = Point::new(shape.x + x, shape.y + y);
-            let opposite = Point::new(shape.x + shape.width - x, shape.y + shape.height - y);
+            let mut lights = glint.lights.clone();
+            lights.retain(|light| glint.enabled && shines(light));
             for piece in outline(on_screen, radius * scale).windows(2) {
                 let at = Point::new((piece[0].x - area.x) / scale, (piece[0].y - area.y) / scale);
-                let shine = if shiny && glint.enabled {
-                    glint.brightness
-                        * glow(at, spot, reach).max(glint.reflection * glow(at, opposite, reach))
-                } else {
-                    0.0
-                };
-                let mix = |from: f32, to: f32| from + (to - from) * shine;
+                let (glint, cover) = shine(&lights, shape, at);
+                let mix = |from: f32, to: f32| from + (to - from) * cover;
                 let alpha = if open_below {
                     fade((at.y - shape.y) / shape.height, 0.5, 0.9)
                 } else {
                     1.0
                 };
                 let color = Color::from_rgba(
-                    mix(line.r, glint.color[0]),
-                    mix(line.g, glint.color[1]),
-                    mix(line.b, glint.color[2]),
+                    mix(line.r, glint[0]),
+                    mix(line.g, glint[1]),
+                    mix(line.b, glint[2]),
                     alpha,
                 );
                 frame.stroke(
@@ -420,15 +452,24 @@ impl Preview<'_> {
             }
         }
 
-        let dot = dot(area, glint.light);
-        let light = Color::from(glint.color);
-        for (radius, alpha) in [(11.0, 0.15), (8.0, 0.3), (5.0, 1.0)] {
-            frame.fill(&Path::circle(dot, radius), Color { a: alpha, ..light });
+        for index in self.lights() {
+            let dot = dot(area, glint.lights[index].place);
+            let color = Color::from(glint.lights[index].color);
+            for (radius, alpha) in [(11.0, 0.15), (8.0, 0.3), (5.0, 1.0)] {
+                frame.fill(&Path::circle(dot, radius), Color { a: alpha, ..color });
+            }
+            frame.stroke(
+                &Path::circle(dot, 5.0),
+                Stroke::default().with_color(line).with_width(1.0),
+            );
+            if index == self.selected && glint.lights.len() > 1 {
+                // dark below light, to be seen on any wallpaper
+                for (width, color) in [(4.0, Color::BLACK), (2.0, Color::WHITE)] {
+                    let stroke = Stroke::default().with_color(color).with_width(width);
+                    frame.stroke(&Path::circle(dot, 9.0), stroke);
+                }
+            }
         }
-        frame.stroke(
-            &Path::circle(dot, 5.0),
-            Stroke::default().with_color(line).with_width(1.0),
-        );
     }
 }
 
@@ -454,9 +495,10 @@ impl canvas::Program<Message, Theme, Renderer> for Preview<'_> {
                 if self.can_drag && cursor.is_over(bounds) =>
             {
                 match self.target(screen, at)? {
-                    Target::Light => {
-                        *drag = Some(Drag::Light(dot(screen, self.glint.light) - at));
-                        return Some(Action::capture());
+                    Target::Light(light) => {
+                        let place = self.glint.lights[light].place;
+                        *drag = Some(Drag::Light(light, dot(screen, place) - at));
+                        Message::Select(light)
                     }
                     Target::Add => Message::Windows(Change::Add),
                     Target::Close(id) => Message::Windows(Change::Close(id)),
@@ -467,15 +509,12 @@ impl canvas::Program<Message, Theme, Renderer> for Preview<'_> {
                 }
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => match drag.as_ref()? {
-                Drag::Light(to_dot) => {
-                    let mut light = light_at(screen, at + *to_dot);
+                Drag::Light(light, to_dot) => {
+                    let mut place = place_at(screen, at + *to_dot);
                     if self.center_lines {
-                        light = snap(screen, light);
+                        place = snap(screen, place);
                     }
-                    Message::Set(GlintConfig {
-                        light,
-                        ..self.glint
-                    })
+                    Message::Move(*light, place)
                 }
                 Drag::Window(window, edges, from) => {
                     let by = (at - *from) * (SCREEN.width / screen.width);
@@ -514,7 +553,7 @@ impl canvas::Program<Message, Theme, Renderer> for Preview<'_> {
         match (drag, target()) {
             (Some(Drag::Window(_, edges, _)), _) if *edges != Edges::default() => edges.cursor(),
             (Some(_), _) => mouse::Interaction::Grabbing,
-            (None, Some(Target::Light)) => mouse::Interaction::Grab,
+            (None, Some(Target::Light(_))) => mouse::Interaction::Grab,
             (None, Some(Target::Add | Target::Close(_))) => mouse::Interaction::Pointer,
             (None, Some(Target::Window(_, edges))) => edges.cursor(),
             (None, None) => mouse::Interaction::default(),
@@ -531,11 +570,11 @@ mod tests {
         for size in [Size::new(500.0, 260.0), Size::new(200.0, 260.0)] {
             let screen = screen(Rectangle::new(Point::new(24.3, 500.7), size));
             for light in [[0.5, 0.0], [0.0, 1.0], [0.25, 0.75]] {
-                let [x, y] = light_at(screen, dot(screen, light));
+                let [x, y] = place_at(screen, dot(screen, light));
                 assert!((x - light[0]).abs() < 1e-4 && (y - light[1]).abs() < 1e-4);
             }
             // dragged far outside
-            assert_eq!(light_at(screen, Point::new(-900.0, 9000.0)), [0.0, 1.0]);
+            assert_eq!(place_at(screen, Point::new(-900.0, 9000.0)), [0.0, 1.0]);
         }
     }
 
@@ -548,8 +587,10 @@ mod tests {
         };
         // the right one covers a part of the left one
         let windows = [window(7, false, 200.0), window(8, true, 600.0)];
+        let mut glint = GlintConfig::default();
         let preview = Preview {
-            glint: GlintConfig::default(),
+            glint: &glint.clone(),
+            selected: 0,
             center_lines: false,
             windows: &windows,
             can_drag: true,
@@ -562,7 +603,7 @@ mod tests {
             other => panic!("{other:?}"),
         };
         use mouse::Interaction::{Grab, ResizingDiagonallyUp, ResizingHorizontally};
-        assert_eq!(at(405.0, 5.0), Some(Target::Light));
+        assert_eq!(at(405.0, 5.0), Some(Target::Light(0)));
         assert_eq!(at(700.0, 30.0), None, "the light stays where it is");
         // the + and the words are one button, in the middle of the bar
         assert_eq!(at(400.0, 422.0), Some(Target::Add));
@@ -585,13 +626,47 @@ mod tests {
         };
         let at = preview.target(screen, Point::new(398.0, 122.0));
         assert_eq!(at, Some(Target::Close(7)));
+
+        // two lights in the same place: the selected one can be moved away
+        glint.lights.push(glint.lights[0]);
+        for selected in [0, 1] {
+            let preview = Preview {
+                glint: &glint,
+                selected,
+                ..preview
+            };
+            let at = preview.target(screen, Point::new(410.0, 12.0));
+            assert_eq!(at, Some(Target::Light(selected)));
+        }
+    }
+
+    #[test]
+    fn lights_mix_where_they_meet() {
+        let shape = Rectangle::new(Point::new(400.0, 300.0), Size::new(800.0, 300.0));
+        let light = |x: f32, color| Light {
+            place: [x, 0.0],
+            brightness: 0.5,
+            reflection: 0.0,
+            color,
+            ..Default::default()
+        };
+        let (red, blue) = ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        let top = Point::new(800.0, 300.0);
+        assert_eq!(shine(&[], shape, top), ([0.0; 3], 0.0));
+        assert_eq!(shine(&[light(0.5, red)], shape, top), (red, 0.5));
+        let both = shine(&[light(0.5, red), light(0.5, blue)], shape, top);
+        assert_eq!(both, ([0.5, 0.0, 0.5], 0.75));
+        // far apart, each keeps its own color
+        let apart = [light(0.0, red), light(1.0, blue)];
+        assert_eq!(shine(&apart, shape, Point::new(400.0, 300.0)).0, red);
+        assert_eq!(shine(&apart, shape, Point::new(1200.0, 300.0)).0, blue);
     }
 
     #[test]
     fn dot_jumps_onto_close_center_lines() {
         let screen = Rectangle::new(Point::new(30.0, 12.0), Size::new(400.0, 200.0));
         let dragged =
-            |x: f32, y: f32| snap(screen, light_at(screen, Point::new(230.0 + x, 112.0 + y)));
+            |x: f32, y: f32| snap(screen, place_at(screen, Point::new(230.0 + x, 112.0 + y)));
         assert_eq!(dragged(7.0, -7.0), [0.5, 0.5]);
         assert_eq!(dragged(-7.0, 50.0), [0.5, 0.75]);
         assert_eq!(dragged(100.0, 7.0), [0.75, 0.5]);
