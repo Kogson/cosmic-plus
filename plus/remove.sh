@@ -1,11 +1,11 @@
 #!/bin/sh
-# Removes parts of Cosmic Plus, for example: remove.sh animations bar. Or everything: remove.sh all. Settings stay.
+# Removes parts of Kosmic, for example: remove.sh animations bar. Or everything: remove.sh all. Settings stay.
 set -eu
 data=${XDG_DATA_HOME:-$HOME/.local/share}
-app=$data/cosmic-plus
+app=$data/kosmic
 desktop=${XDG_CONFIG_HOME:-$HOME/.config}/cosmic/com.system76.CosmicComp/v1
-login=${SESSIONS:-/usr/share/wayland-sessions}/cosmic-plus.desktop
-id=io.github.kogson.CosmicPlus
+sessions=${SESSIONS:-/usr/share/wayland-sessions}
+id=io.github.kogson.Kosmic
 
 has() { # has LIST PART
 	case " $1 " in *" $2 "*) ;; *) return 1 ;; esac
@@ -13,7 +13,7 @@ has() { # has LIST PART
 
 old=$(cat "$app/parts" 2>/dev/null | tr "\n" " ")
 [ -n "$old" ] || {
-	echo "Cosmic Plus is not installed." >&2
+	echo "Kosmic is not installed." >&2
 	exit 1
 }
 picked=$*
@@ -39,6 +39,9 @@ for part in $old; do
 	has "$picked" "$part" || parts="$parts $part"
 done
 
+for part in $picked; do # as an app of its own
+	rm -f "$data/applications/$id.$part.desktop" "$data/icons/hicolor/scalable/apps/$id.$part.svg"
+done
 if has "$picked" kosmicplayer; then
 	"$HOME/.local/share/kosmicplayer/remove.sh"
 	rm -f "$data/applications/$id.Player.desktop"
@@ -83,18 +86,22 @@ if has "$parts" holyglint || has "$parts" animations; then
 	done
 elif [ -d "$app/session" ]; then
 	rm -rf "$app/session"
-	if [ -e "$login" ]; then
+	logins=
+	for login in "$sessions/kosmic.desktop" "$sessions/cosmic-plus.desktop"; do # its name up to 0.1.0
+		[ ! -e "$login" ] || logins="$logins $login"
+	done
+	if [ -n "$logins" ]; then
 		# The login entry still points here.
 		mkdir "$app/session"
 		printf '#!/bin/sh\nexec /usr/bin/start-cosmic\n' >"$app/session/start"
 		chmod +x "$app/session/start"
-		echo "COSMIC Plus on the login screen starts normal COSMIC from now on. To take it off there:"
-		echo "  sudo rm $login"
+		echo "Kosmic on the login screen starts normal COSMIC from now on. To take it off there:"
+		echo "  sudo rm$logins"
 	fi
 fi
 
 if ! has "$parts" holyglint && ! has "$parts" animations && ! has "$parts" kosmicplayer; then # nothing left that has a page
-	rm -f "$app/cosmic-plus" "$data/applications/$id.desktop" "$data/icons/hicolor/scalable/apps/$id.svg"
+	rm -f "$app/kosmic" "$data/applications/$id.desktop" "$data/icons/hicolor/scalable/apps/$id.svg"
 fi
 if [ -n "$parts" ]; then
 	printf '%s\n' $parts >"$app/parts"
@@ -102,5 +109,5 @@ if [ -n "$parts" ]; then
 else
 	rm -f "$app/parts" "$app/remove.sh"
 	rmdir "$app" 2>/dev/null || true
-	echo "Cosmic Plus is removed."
+	echo "Kosmic is removed."
 fi

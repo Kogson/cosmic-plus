@@ -4,11 +4,11 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-/// The animations of Cosmic Plus. Without them, windows and popups behave like in normal COSMIC.
+/// The animations of Kosmic. Without them, windows and popups behave like in normal COSMIC.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AnimationsConfig {
-    /// Off if they were not picked when Cosmic Plus was installed
+    /// Off if they were not picked when Kosmic was installed
     pub enabled: bool,
     /// Hidden windows fall into their icon like into a black hole, and come back out of it
     pub hide: bool,

@@ -1,8 +1,8 @@
+use cosmic_comp_config::glint::Light;
 use smithay::{
     backend::renderer::{
         ImportAll, Renderer,
         element::{Element, Id, Kind, RenderElement},
-        gles::element::PixelShaderElement,
         glow::GlowRenderer,
         utils::CommitCounter,
     },
@@ -14,15 +14,17 @@ use smithay::{
 
 use super::SurfaceRenderElement;
 use crate::{
-    backend::render::{GLINT, IndicatorShader, element::AsGlowRenderer},
+    backend::render::{
+        GLINT, IndicatorShader, element::AsGlowRenderer, hollow::HollowShaderElement,
+    },
     utils::prelude::*,
     wayland::handlers::background_effect::ComputedBlurRegionCachedState,
 };
 
 /// Glint over the border that a popup, panel or launcher draws itself, or a bar's outline.
-pub struct GlintElement(PixelShaderElement);
+pub struct GlintElement(HollowShaderElement);
 
-/// `bar_line` is the outline's color if this is a bar.
+/// `bar_line` is the normal color for its outline if this is a bar.
 /// Only surfaces that announced rounded corners get one, others have no border we know of.
 pub fn push_glint<R>(
     renderer: &R,
@@ -37,14 +39,18 @@ pub fn push_glint<R>(
     R: Renderer + ImportAll + AsGlowRenderer,
     R::TextureId: Clone + 'static,
 {
-    let config = *GLINT.read();
-    let shiny = config.enabled
-        && if bar_line.is_some() {
-            config.bar
-        } else {
-            config.popups
-        };
-    let line = bar_line.filter(|_| config.bar_outline);
+    let shines: fn(&Light) -> bool = if bar_line.is_some() {
+        |light| light.bar
+    } else {
+        |light| light.popups
+    };
+    let config = GLINT.read();
+    let shiny = config.enabled && config.lights.iter().any(shines);
+    let line = bar_line.filter(|_| config.bar_outline).map(|color| {
+        let color = config.bar_outline_color.unwrap_or(color);
+        (color, config.bar_outline_fade)
+    });
+    drop(config);
     if !(shiny || line.is_some()) || radii == [0; 4] || geometry.is_empty() {
         return;
     }
@@ -57,19 +63,17 @@ pub fn push_glint<R>(
             .0
             .clone()
     });
-    push(
-        GlintElement(IndicatorShader::glint(
-            renderer,
-            key,
-            geometry.as_local(),
-            radii,
-            alpha,
-            scale,
-            line,
-            shiny,
-        ))
-        .into(),
+    let outline = IndicatorShader::glint(
+        renderer,
+        key,
+        geometry.as_local(),
+        radii,
+        alpha,
+        scale,
+        line,
+        shines,
     );
+    push(GlintElement(HollowShaderElement::outline(outline, 1, radii)).into());
 }
 
 pub fn is_bar(layer: &LayerSurface) -> bool {

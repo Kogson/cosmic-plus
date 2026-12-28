@@ -8,7 +8,7 @@ rust-version = "1.95"
 
 [workspace]
 members = ["cosmic-comp-config", "cosmic-comp-ipc", "holyglint", "plus/app"]
-# It has its own repo and is also built on its own.
+# They have their own repos and are also built on their own.
 exclude = ["plus/kosmicplayer"]
 
 [dependencies]

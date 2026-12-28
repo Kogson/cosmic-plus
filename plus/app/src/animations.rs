@@ -8,15 +8,20 @@ use cosmic::{
     Element,
     app::Task,
     cosmic_config::{self, ConfigGet, ConfigSet},
-    iced::{Alignment, Length},
+    iced::{Alignment, Length, Subscription},
     widget::{self, settings},
 };
-use cosmic_comp_config::animations::AnimationsConfig;
+use cosmic_comp_config::{CosmicCompConfig, animations::AnimationsConfig};
+
+/// The display program's settings
+const COMP: &str = "com.system76.CosmicComp";
 
 #[derive(Debug, Clone)]
 pub enum Message {
     Set(AnimationsConfig),
     Save,
+    /// The settings on the disk are different now, maybe from another window.
+    Changed,
 }
 
 pub struct Page {
@@ -29,13 +34,13 @@ pub struct Page {
 
 impl Page {
     pub fn new() -> Self {
-        let (config, mut problem) = match cosmic_config::Config::new("com.system76.CosmicComp", 1) {
+        let (config, mut problem) = match cosmic_config::Config::new(COMP, 1) {
             Ok(config) => (Some(config), None),
             Err(err) => (None, Some(format!("Your settings can't be opened: {err}"))),
         };
         if problem.is_none() {
             problem = match holyglint::session() {
-                None => Some("This is normal COSMIC, which does not have these animations. To see them, log out and pick COSMIC Plus on the login screen."),
+                None => Some("This is normal COSMIC, which does not have these animations. To see them, log out and pick Kosmic on the login screen."),
                 // Linux adds that when the program was replaced while it runs.
                 Some(exe) if exe.to_string_lossy().ends_with(" (deleted)") => {
                     Some("The desktop was updated. Log out and in again, then these settings work.")
@@ -81,7 +86,22 @@ impl Page {
                 self.save();
                 Task::none()
             }
+            Message::Changed => {
+                if !self.save_pending
+                    && let Some(config) = &self.config
+                    && let Ok(animations) = config.get("animations")
+                {
+                    self.animations = animations;
+                }
+                Task::none()
+            }
         }
+    }
+
+    /// Follows what another window changes.
+    pub fn subscription(&self) -> Subscription<Message> {
+        cosmic_config::config_subscription::<_, CosmicCompConfig>("animations", COMP.into(), 1)
+            .map(|_| Message::Changed)
     }
 
     /// Call this before the window closes.
@@ -152,5 +172,41 @@ impl Page {
         )
         .height(Length::Fill)
         .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_windows_keep_each_others_changes() {
+        let folder = std::env::temp_dir().join(format!("kosmic-two-{}", std::process::id()));
+        let window = || Page {
+            config: cosmic_config::Config::with_custom_path("test", 1, folder.clone()).ok(),
+            animations: AnimationsConfig::default(),
+            ..Page::new()
+        };
+        let set = |page: &mut Page, set: fn(&mut AnimationsConfig)| {
+            let mut animations = page.animations;
+            set(&mut animations);
+            let _ = page.update(Message::Set(animations));
+        };
+        let default = AnimationsConfig::default();
+        let (mut one, mut two) = (window(), window());
+        set(&mut one, |a| a.hide = !a.hide);
+        let _ = one.update(Message::Save);
+        let _ = two.update(Message::Changed);
+        set(&mut two, |a| a.close = !a.close);
+        let _ = two.update(Message::Changed);
+        assert_ne!(
+            two.animations.close, default.close,
+            "what is not saved yet stays"
+        );
+        let _ = two.update(Message::Save);
+        let _ = one.update(Message::Changed);
+        assert_eq!(one.animations.hide, !default.hide);
+        assert_eq!(one.animations, two.animations);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

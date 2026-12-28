@@ -14,36 +14,49 @@ use smithay::{
 #[derive(Debug, Clone)]
 pub struct HollowShaderElement {
     elem: PixelShaderElement,
-    // in the element's own units
-    insets: [f64; 4],
+    // the see-through parts, as distances from the element's edges in its own units
+    holes: [[f64; 4]; 2],
 }
 
 impl HollowShaderElement {
     pub fn new(elem: PixelShaderElement, insets: [f64; 4]) -> Self {
-        Self { elem, insets }
+        Self {
+            elem,
+            holes: [insets; 2],
+        }
     }
 
     /// An outline `thickness` wide, with rounded corners up to `radius`. Everything inside it is transparent.
     pub fn outline(elem: PixelShaderElement, thickness: u8, radius: [u8; 4]) -> Self {
-        // One extra pixel for the antialiased edge.
-        let inset = thickness.max(*radius.iter().max().unwrap()) as f64 + 1.0;
-        Self::new(elem, [inset; 4])
+        Self {
+            elem,
+            holes: inside_outline(thickness, radius),
+        }
     }
 
-    /// Returns the parts of `damage` (relative to `dst`) that are outside the hole.
+    /// Returns the parts of `damage` (relative to `dst`) that are outside the holes.
     /// `src` is the part of the element that's being drawn. That's usually all of it, but it's
     /// less when the element is cropped, for example with zoom or a window hanging off the screen.
-    fn damage_outside_hole(
+    fn damage_outside_holes(
         &self,
         src: Rectangle<f64, Buffer>,
         dst: Rectangle<i32, Physical>,
         damage: &[Rectangle<i32, Physical>],
     ) -> Vec<Rectangle<i32, Physical>> {
-        match hole(self.elem.src().size, src, dst.size, self.insets) {
-            Some(hole) => Rectangle::subtract_rects_many(damage.iter().copied(), [hole]),
-            None => damage.to_vec(),
-        }
+        let full = self.elem.src().size;
+        let holes = self.holes.iter();
+        let holes = holes.filter_map(|insets| hole(full, src, dst.size, *insets));
+        Rectangle::subtract_rects_many(damage.iter().copied(), holes)
     }
+}
+
+/// Two rectangles that cross each other, one between the left and right corners and one between the upper and
+/// lower ones. So only the thin sides and the corners are left, also for a bar that is round at both ends.
+fn inside_outline(thickness: u8, radius: [u8; 4]) -> [[f64; 4]; 2] {
+    // One extra pixel for the antialiased edge.
+    let side = thickness as f64 + 1.0;
+    let corner = thickness.max(*radius.iter().max().unwrap()) as f64 + 1.0;
+    [[corner, side, corner, side], [side, corner, side, corner]]
 }
 
 /// Finds the see-through middle of the element in `dst`'s pixel coordinates.
@@ -113,7 +126,7 @@ impl RenderElement<GlowRenderer> for HollowShaderElement {
         opaque_regions: &[Rectangle<i32, Physical>],
         cache: Option<&UserDataMap>,
     ) -> Result<(), GlesError> {
-        let damage = self.damage_outside_hole(src, dst, damage);
+        let damage = self.damage_outside_holes(src, dst, damage);
         if damage.is_empty() {
             return Ok(());
         }
@@ -130,5 +143,47 @@ impl RenderElement<GlowRenderer> for HollowShaderElement {
 
     fn underlying_storage(&self, renderer: &mut GlowRenderer) -> Option<UnderlyingStorage<'_>> {
         RenderElement::<GlowRenderer>::underlying_storage(&self.elem, renderer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_corners_and_sides_of_an_outline_are_drawn() {
+        for (w, h, radius, scale, most) in [
+            (900, 64, 32, 1, 8000),
+            (1280, 720, 9, 1, 8500),
+            (600, 64, 32, 2, 26000),
+            (20, 20, 10, 1, 400),
+        ] {
+            let full = Rectangle::from_size(Size::<f64, Buffer>::from((w as f64, h as f64)));
+            let dst = Size::<i32, Physical>::from((w * scale, h * scale));
+            let holes = inside_outline(1, [radius; 4]);
+            let holes = holes
+                .into_iter()
+                .filter_map(|i| hole(full.size, full, dst, i));
+            let drawn = Rectangle::subtract_rects_many([Rectangle::from_size(dst)], holes);
+
+            let pixels: i32 = drawn.iter().map(|part| part.size.w * part.size.h).sum();
+            assert!(pixels <= most, "{pixels} of {}", dst.w * dst.h);
+            // where the line is, seen from the middle of each pixel
+            for (x, y) in (0..dst.w).flat_map(|x| (0..dst.h).map(move |y| (x, y))) {
+                let (w, h, r) = (w as f64, h as f64, radius as f64);
+                let (px, py) = (
+                    (x as f64 + 0.5) / scale as f64,
+                    (y as f64 + 0.5) / scale as f64,
+                );
+                let dx = (px - w / 2.0).abs() - (w / 2.0 - r);
+                let dy = (py - h / 2.0).abs() - (h / 2.0 - r);
+                let depth = r - dx.max(0.0).hypot(dy.max(0.0)) - dx.max(dy).min(0.0);
+                let line = (-0.5..=1.5).contains(&depth);
+                assert!(
+                    !line || drawn.iter().any(|part| part.contains((x, y))),
+                    "{x} {y}"
+                );
+            }
+        }
     }
 }

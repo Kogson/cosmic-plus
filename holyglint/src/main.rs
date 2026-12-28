@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! HolyGlint's own app, for those who do not have Cosmic Plus.
+//! HolyGlint's own app, for those who do not have Kosmic.
 
 use cosmic::{
     Application, ApplicationExt, Core, Element,
@@ -11,7 +11,7 @@ use holyglint::{APP_ID, Message, Page};
 
 fn main() -> cosmic::iced::Result {
     let settings = Settings::default()
-        .size(Size::new(560.0, 900.0))
+        .size(Size::new(640.0, 720.0))
         .size_limits(Limits::NONE.min_width(400.0).min_height(300.0));
     cosmic::app::run::<App>(settings, ())
 }

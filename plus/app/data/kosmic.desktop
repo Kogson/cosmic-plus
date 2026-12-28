@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Kosmic
+Comment=COSMIC with the light and the animations of Kosmic
+Exec=@DIR@/start
+Type=Application
+DesktopNames=COSMIC

@@ -1,9 +1,9 @@
 Some(([
-    "io.github.kogson.CosmicPlus.Launcher",
+    "io.github.kogson.Kosmic.Launcher",
     "com.system76.CosmicPanelWorkspacesButton",
     "com.system76.CosmicPanelAppButton",
 ], [
-    "io.github.kogson.CosmicPlus.Player",
+    "io.github.kogson.Kosmic.Player",
     "io.github.marcelogomes90.cosmic-ext-applet-status-hub",
     "com.system76.CosmicAppletInputSources",
     "com.system76.CosmicAppletAudio",

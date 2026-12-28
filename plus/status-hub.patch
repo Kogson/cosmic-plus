@@ -230,7 +230,7 @@ index 0000000..4a89833
 +    type Message = Msg;
 +    type Executor = cosmic::SingleThreadExecutor;
 +    type Flags = Vec<String>;
-+    const APP_ID: &'static str = "io.github.kogson.CosmicPlus.Button";
++    const APP_ID: &'static str = "io.github.kogson.Kosmic.Button";
 +
 +    fn init(core: app::Core, args: Vec<String>) -> (Self, app::Task<Msg>) {
 +        let [name, icon, command, left, trim] =
