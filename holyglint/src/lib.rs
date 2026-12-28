@@ -5,6 +5,7 @@
 
 mod color;
 mod pick;
+mod picture;
 mod preview;
 mod wallpaper;
 mod windows;

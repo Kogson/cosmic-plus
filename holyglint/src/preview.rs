@@ -14,7 +14,7 @@ use cosmic::{
     },
     iced::{
         Color, Event, Length, Point, Rectangle, Size, Vector, mouse,
-        widget::canvas::{self, Action, Cache, Canvas, Frame, Geometry, LineCap, Path, Stroke},
+        widget::canvas::{self, Action, Canvas, Frame, Geometry, LineCap, Path, Stroke},
         window,
     },
     widget::image::Handle,
@@ -22,7 +22,9 @@ use cosmic::{
 use cosmic_comp_config::glint::{GlintConfig, Light};
 
 use crate::{
-    Message, wallpaper,
+    Message,
+    picture::Picture,
+    wallpaper,
     windows::{Change, Edges, Window},
 };
 
@@ -375,10 +377,9 @@ impl Preview<'_> {
         })
     }
 
-    fn paint(&self, frame: &mut Frame, theme: &Theme, bounds: Rectangle) {
+    fn paint(&self, frame: &mut Frame, colors: Colors, bounds: Rectangle) {
         let glint = self.glint;
-        let cosmic = theme.cosmic();
-        let line = outline_color(theme);
+        let Colors { line, text, .. } = colors;
         let area = screen(bounds);
         let scale = area.width / SCREEN.width;
 
@@ -401,13 +402,9 @@ impl Preview<'_> {
             (line, 0.0)
         };
         let bar = (bar_shines, bar_line, bar_fade, false, BAR, 35.0);
-        let text = Color::from(cosmic.on_bg_color());
         for (shines, line, fade_below, closeable, shape, radius) in windows.chain([bar]) {
             let on_screen = shown(area, shape);
-            frame.fill(
-                &round(on_screen, radius * scale),
-                Color::from(cosmic.background(false).base),
-            );
+            frame.fill(&round(on_screen, radius * scale), colors.window);
 
             let mut lights = glint.lights.clone();
             lights.retain(|light| glint.enabled && shines(light));
@@ -438,8 +435,7 @@ impl Preview<'_> {
         }
 
         let add = add_button(area);
-        let button = Color::from(cosmic.background(false).component.hover);
-        frame.fill(&Path::circle(add.plus, add.radius), button);
+        frame.fill(&Path::circle(add.plus, add.radius), colors.button);
         let arm = Vector::new((add.radius * 0.6).max(3.0), 0.0);
         cross(frame, add.plus, arm, text);
         frame.fill_text(canvas::Text {
@@ -494,18 +490,33 @@ impl Preview<'_> {
     }
 }
 
+/// The desktop's own ones
+#[derive(Clone, Copy, PartialEq)]
+struct Colors {
+    line: Color,
+    window: Color,
+    text: Color,
+    button: Color,
+}
+
+#[derive(Default)]
+struct State {
+    drag: Option<Drag>,
+    picture: Picture<(Rectangle, Colors, GlintConfig, usize, bool, Vec<Window>)>,
+}
+
 impl canvas::Program<Message, Theme, Renderer> for Preview<'_> {
-    type State = Option<Drag>;
+    type State = State;
 
     fn update(
         &self,
-        drag: &mut Option<Drag>,
+        state: &mut State,
         event: &Event,
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> Option<Action<Message>> {
         if let Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) = event {
-            *drag = None;
+            state.drag = None;
             return None;
         }
         let screen = screen(bounds);
@@ -518,18 +529,18 @@ impl canvas::Program<Message, Theme, Renderer> for Preview<'_> {
                 match self.target(screen, at)? {
                     Target::Light(light) => {
                         let place = self.glint.lights[light].place;
-                        *drag = Some(Drag::Light(light, dot(screen, place) - at));
+                        state.drag = Some(Drag::Light(light, dot(screen, place) - at));
                         Message::Select(light)
                     }
                     Target::Add => Message::Windows(Change::Add),
                     Target::Close(id) => Message::Windows(Change::Close(id)),
                     Target::Window(window, edges) => {
-                        *drag = Some(Drag::Window(window, edges, at));
+                        state.drag = Some(Drag::Window(window, edges, at));
                         Message::Windows(Change::Place(window.id, window.area))
                     }
                 }
             }
-            Event::Mouse(mouse::Event::CursorMoved { .. }) => match drag.as_ref()? {
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => match state.drag.as_ref()? {
                 Drag::Light(light, to_dot) => {
                     let mut place = place_at(screen, at + *to_dot);
                     if self.center_lines {
@@ -549,21 +560,34 @@ impl canvas::Program<Message, Theme, Renderer> for Preview<'_> {
 
     fn draw(
         &self,
-        _: &Option<Drag>,
+        state: &State,
         renderer: &Renderer,
         theme: &Theme,
         bounds: Rectangle,
         _: mouse::Cursor,
     ) -> Vec<Geometry> {
-        // One finished picture. For loose shapes, iced repaints what is below once for almost each of them,
-        // and it takes straight lines for 0 pixels wide and leaves old ones behind.
-        let paint = |frame: &mut Frame| self.paint(frame, theme, bounds);
-        vec![Cache::new().draw(renderer, bounds.size(), paint)]
+        let background = theme.cosmic().background(false);
+        let colors = Colors {
+            line: outline_color(theme),
+            window: background.base.into(),
+            text: theme.cosmic().on_bg_color().into(),
+            button: background.component.hover.into(),
+        };
+        let shows = (
+            bounds,
+            colors,
+            self.glint.clone(),
+            self.selected,
+            self.center_lines,
+            self.windows.to_vec(),
+        );
+        let paint = |frame: &mut Frame| self.paint(frame, colors, bounds);
+        state.picture.draw(renderer, bounds.size(), shows, paint)
     }
 
     fn mouse_interaction(
         &self,
-        drag: &Option<Drag>,
+        state: &State,
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> mouse::Interaction {
@@ -571,7 +595,7 @@ impl canvas::Program<Message, Theme, Renderer> for Preview<'_> {
             let at = cursor.position_in(bounds).filter(|_| self.can_drag)?;
             self.target(screen(bounds), at)
         };
-        match (drag, target()) {
+        match (&state.drag, target()) {
             (Some(Drag::Window(_, edges, _)), _) if *edges != Edges::default() => edges.cursor(),
             (Some(_), _) => mouse::Interaction::Grabbing,
             (None, Some(Target::Light(_))) => mouse::Interaction::Grab,

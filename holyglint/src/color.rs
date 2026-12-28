@@ -7,12 +7,12 @@ use cosmic::{
     cosmic_theme::palette::{FromColor, Hsv, Srgb},
     iced::{
         Alignment, Color, Event, Length, Point, Rectangle, Size, mouse,
-        widget::canvas::{self, Action, Cache, Canvas, Frame, Geometry, Path, gradient::Linear},
+        widget::canvas::{self, Action, Canvas, Frame, Geometry, Path, gradient::Linear},
     },
     widget::{self, color_picker::color_button},
 };
 
-use crate::Message;
+use crate::{Message, picture::Picture};
 
 const SWATCH: f32 = 48.0;
 const SIZE: Size = Size::new(280.0, 192.0);
@@ -260,29 +260,34 @@ impl Field {
     }
 }
 
+#[derive(Default)]
+struct State {
+    dragged: Option<Part>,
+    picture: Picture<Hsv>,
+}
+
 impl canvas::Program<Message, Theme, Renderer> for Field {
-    /// What is being dragged
-    type State = Option<Part>;
+    type State = State;
 
     fn update(
         &self,
-        dragged: &mut Option<Part>,
+        state: &mut State,
         event: &Event,
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> Option<Action<Message>> {
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
-                *dragged = cursor.position_in(bounds).map(part_at);
+                state.dragged = cursor.position_in(bounds).map(part_at);
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                *dragged = None;
+                state.dragged = None;
                 return None;
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {}
             _ => return None,
         }
-        let part = (*dragged)?;
+        let part = state.dragged?;
         let at = cursor.position()?;
         let hsv = pick(self.1, part, Point::new(at.x - bounds.x, at.y - bounds.y));
         Some(Action::publish(Message::Color(self.0, Change::Picked(hsv))).and_capture())
@@ -290,22 +295,23 @@ impl canvas::Program<Message, Theme, Renderer> for Field {
 
     fn draw(
         &self,
-        _: &Option<Part>,
+        state: &State,
         renderer: &Renderer,
         _: &Theme,
         bounds: Rectangle,
         _: mouse::Cursor,
     ) -> Vec<Geometry> {
-        vec![Cache::new().draw(renderer, bounds.size(), |frame| self.paint(frame))]
+        let paint = |frame: &mut Frame| self.paint(frame);
+        state.picture.draw(renderer, bounds.size(), self.1, paint)
     }
 
     fn mouse_interaction(
         &self,
-        dragged: &Option<Part>,
+        state: &State,
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> mouse::Interaction {
-        if dragged.is_some() || cursor.is_over(bounds) {
+        if state.dragged.is_some() || cursor.is_over(bounds) {
             mouse::Interaction::Crosshair
         } else {
             mouse::Interaction::default()

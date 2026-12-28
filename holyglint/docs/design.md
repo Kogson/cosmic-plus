@@ -32,7 +32,7 @@ glint on/off, color, brightness, length, reflection, light position (drag a dot 
 
 Steps 4 to 7 change the display program, so they need a new login.
 
-Everything that is drawn while something is dragged has to be fast: iced draws on the processor here. The preview and the color field are therefore one finished picture each, and the wallpaper is kept in exactly the size it is shown.
+Everything that is drawn while something is dragged has to be fast: iced draws on the processor here. The preview and the color field are therefore one finished picture each, painted again only when something in it changes, and the wallpaper is kept in exactly the size it is shown.
 
 After that comes the preview itself, and Kosmic takes over the new version at the very end.
 
