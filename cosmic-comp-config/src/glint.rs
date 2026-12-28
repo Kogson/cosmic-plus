@@ -9,8 +9,12 @@ use serde::{Deserialize, Serialize};
 #[serde(from = "File", into = "File")]
 pub struct GlintConfig {
     pub enabled: bool,
-    /// A line around the bar that is open below, for bars without an outline of their own
+    /// A line around the bar, for bars without an outline of their own
     pub bar_outline: bool,
+    /// `None` is the color of the active window's outline
+    pub bar_outline_color: Option<[f32; 3]>,
+    /// 0 is closed all around, 1 leaves only the upper edge
+    pub bar_outline_fade: f32,
     /// At least one, and up to [`Self::MAX_LIGHTS`]
     pub lights: Vec<Light>,
 }
@@ -23,8 +27,14 @@ pub struct Light {
     pub brightness: f32,
     /// How far the glint reaches, 1 is normal
     pub length: f32,
+    /// 0 ends it with a hard edge, 1 lets it fade out slowly
+    pub softness: f32,
     /// Strength of the reflection on the opposite side, 0 to 1
     pub reflection: f32,
+    /// Compared to the length of the glint
+    pub reflection_length: f32,
+    /// `None` is the color of the light
+    pub reflection_color: Option<[f32; 3]>,
     /// At this distance it is half as bright, 1 is the height of the screen
     pub range: f32,
     /// How much darker it gets with distance: 0 not at all, 1 like real light
@@ -53,6 +63,11 @@ struct File {
     popups: bool,
     range: f32,
     falloff: f32,
+    softness: f32,
+    reflection_length: f32,
+    reflection_color: Option<[f32; 3]>,
+    bar_outline_color: Option<[f32; 3]>,
+    bar_outline_fade: f32,
     more_lights: Vec<Light>,
 }
 
@@ -62,7 +77,10 @@ impl From<File> for GlintConfig {
             color: file.color,
             brightness: file.brightness,
             length: file.length,
+            softness: file.softness,
             reflection: file.reflection,
+            reflection_length: file.reflection_length,
+            reflection_color: file.reflection_color,
             range: file.range,
             falloff: file.falloff,
             place: file.light,
@@ -73,6 +91,8 @@ impl From<File> for GlintConfig {
         Self {
             enabled: file.enabled,
             bar_outline: file.bar_outline,
+            bar_outline_color: file.bar_outline_color,
+            bar_outline_fade: file.bar_outline_fade,
             lights: [vec![first], file.more_lights].concat(),
         }
     }
@@ -95,6 +115,11 @@ impl From<GlintConfig> for File {
             popups: first.popups,
             range: first.range,
             falloff: first.falloff,
+            softness: first.softness,
+            reflection_length: first.reflection_length,
+            reflection_color: first.reflection_color,
+            bar_outline_color: config.bar_outline_color,
+            bar_outline_fade: config.bar_outline_fade,
             more_lights: lights.collect(),
         }
     }
@@ -111,6 +136,8 @@ impl Default for GlintConfig {
         Self {
             enabled: true,
             bar_outline: false,
+            bar_outline_color: None,
+            bar_outline_fade: 0.5,
             lights: vec![Light::default()],
         }
     }
@@ -122,7 +149,10 @@ impl Default for Light {
             color: [1.0; 3],
             brightness: 1.0,
             length: 1.0,
+            softness: 1.0,
             reflection: 0.5,
+            reflection_length: 1.0,
+            reflection_color: None,
             range: 1.0,
             falloff: 1.0,
             place: [0.5, 0.0],
@@ -133,12 +163,27 @@ impl Default for Light {
     }
 }
 
+fn limit(value: f32, range: RangeInclusive<f32>, normal: f32) -> f32 {
+    if value.is_nan() {
+        normal
+    } else {
+        value.clamp(*range.start(), *range.end())
+    }
+}
+
+fn limit_color(color: [f32; 3]) -> [f32; 3] {
+    color.map(|c| limit(c, 0.0..=1.0, 1.0))
+}
+
 impl GlintConfig {
     /// As many as cosmic-comp's rounded_outline.frag draws
     pub const MAX_LIGHTS: usize = 4;
 
     /// The file can be edited by hand, so nothing in it is trusted to be in range.
     pub fn clamped(mut self) -> Self {
+        let normal = Self::default();
+        self.bar_outline_color = self.bar_outline_color.map(limit_color);
+        self.bar_outline_fade = limit(self.bar_outline_fade, 0.0..=1.0, normal.bar_outline_fade);
         self.lights.truncate(Self::MAX_LIGHTS);
         for light in &mut self.lights {
             *light = light.clamped();
@@ -154,19 +199,15 @@ impl Light {
 
     fn clamped(self) -> Self {
         let normal = Self::default();
-        let limit = |value: f32, range: RangeInclusive<f32>, normal: f32| {
-            if value.is_nan() {
-                normal
-            } else {
-                value.clamp(*range.start(), *range.end())
-            }
-        };
         let unit = |value, normal| limit(value, 0.0..=1.0, normal);
         Self {
-            color: self.color.map(|c| unit(c, 1.0)),
+            color: limit_color(self.color),
             brightness: unit(self.brightness, normal.brightness),
             length: limit(self.length, Self::LENGTH, normal.length),
+            softness: unit(self.softness, normal.softness),
             reflection: unit(self.reflection, normal.reflection),
+            reflection_length: limit(self.reflection_length, Self::LENGTH, 1.0),
+            reflection_color: self.reflection_color.map(limit_color),
             range: limit(self.range, Self::RANGE, normal.range),
             falloff: limit(self.falloff, Self::FALLOFF, normal.falloff),
             place: [
@@ -212,6 +253,9 @@ mod tests {
             reflection: f32::NAN,
             range: 0.0,
             falloff: f32::NAN,
+            softness: -1.0,
+            reflection_length: 99.0,
+            reflection_color: Some([2.0, 0.5, f32::NAN]),
             place: [-3.0, f32::NAN],
             ..Default::default()
         }
@@ -220,6 +264,8 @@ mod tests {
         assert_eq!((broken.brightness, broken.length), (1.0, 0.25));
         assert_eq!((broken.reflection, broken.place), (0.5, [0.0, 0.0]));
         assert_eq!((broken.range, broken.falloff), (0.1, 1.0));
+        assert_eq!((broken.softness, broken.reflection_length), (0.0, 3.0));
+        assert_eq!(broken.reflection_color, Some([1.0, 0.5, 1.0]));
         assert_eq!(GlintConfig::default().clamped(), GlintConfig::default());
 
         let crowd = GlintConfig {
@@ -257,7 +303,11 @@ mod tests {
         );
         assert_eq!((config.enabled, config.bar_outline), (false, true));
 
-        config.lights.push(Light::default());
+        config.bar_outline_color = Some([0.0, 0.5, 1.0]);
+        config.lights.push(Light {
+            reflection_color: Some([1.0, 0.0, 0.0]),
+            ..Default::default()
+        });
         let saved = ron::to_string(&config).unwrap();
         assert!(saved.starts_with(old), "{saved}");
         assert_eq!(ron::from_str::<GlintConfig>(&saved).unwrap(), config);

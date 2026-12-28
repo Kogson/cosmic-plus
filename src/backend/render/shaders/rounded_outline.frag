@@ -11,11 +11,13 @@ uniform float thickness;
 uniform vec4 radius;
 uniform float scale;
 uniform float base;
-uniform float open_below;
+uniform float fade_below;
 // one column for each light
 uniform mat4 lights; // where it hits the outline, how far it reaches, brightness
 uniform mat4 light_colors; // and the strength of the reflection
 uniform mat4 light_lamps; // where it is, its range, falloff
+uniform mat4 light_reflections; // color, how far it reaches
+uniform vec4 light_softness; // no column, just one number for each
 
 float rounding_alpha(vec2 coords, vec2 size, vec4 radius) {
     vec2 center;
@@ -42,8 +44,8 @@ float rounding_alpha(vec2 coords, vec2 size, vec4 radius) {
     return 1.0 - smoothstep(r - half_px, r + half_px, dist);
 }
 
-float glow(vec2 coords, vec2 middle, float reach) {
-    return 1.0 - smoothstep(0.1, 1.0, distance(coords, middle) / reach);
+float glow(vec2 coords, vec2 middle, float reach, float softness) {
+    return 1.0 - smoothstep(mix(0.98, 0.1, softness), 1.0, distance(coords, middle) / reach);
 }
 
 // The inverse-square law for a lamp that hangs in front of the screen
@@ -61,10 +63,13 @@ vec4 glint(vec2 coords) {
     for (int i = 0; i < 4; i++) {
         vec4 light = lights[i];
         vec4 color = light_colors[i];
+        vec4 back = light_reflections[i];
         if (light.w > 0.0) {
-            float shine = light.w * arrives(coords, light_lamps[i]) * max(glow(coords, light.xy, light.z),
-                                        color.w * glow(coords, size - light.xy, light.z));
-            colors += color.rgb * shine;
+            float facing = glow(coords, light.xy, light.z, light_softness[i]);
+            float opposite = color.w * glow(coords, size - light.xy, back.w, light_softness[i]);
+            float shine = light.w * arrives(coords, light_lamps[i]) * max(facing, opposite);
+            if (shine > 0.0)
+                colors += shine * (color.rgb * facing + back.rgb * opposite) / (facing + opposite);
             sum += shine;
             dark *= 1.0 - shine;
         }
@@ -92,8 +97,7 @@ void main() {
     // colors are premultiplied
     vec4 line_color = vec4(color, alpha) * base;
     float line_alpha = outer_alpha * inner_alpha;
-    if (open_below > 0.0)
-        line_alpha *= 1.0 - smoothstep(0.5, 0.9, v_coords.y);
+    line_alpha *= 1.0 - smoothstep(1.0 - fade_below, 1.4 - fade_below, v_coords.y);
     if (thickness > 0.0 && line_alpha > 0.0) {
         vec4 shine = glint(v_coords * size);
         line_color = mix(line_color, vec4(shine.rgb, 1.0) * alpha, shine.a);

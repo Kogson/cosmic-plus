@@ -10,10 +10,12 @@ mod wallpaper;
 mod windows;
 
 use std::{
+    ops::RangeInclusive,
     path::{Path, PathBuf},
     time::Duration,
 };
 
+use color::Of;
 use cosmic::{
     Element,
     app::Task,
@@ -44,11 +46,13 @@ pub enum Message {
     Reset,
     CenterLines(bool),
     Windows(windows::Change),
-    ShowPicker(bool),
-    Color(color::Change),
-    PickFromScreen,
+    ShowPicker(Option<Of>),
+    Color(Of, color::Change),
+    /// `None` is the color it has when nothing else is chosen.
+    Paint(Of, Option<[f32; 3]>),
+    PickFromScreen(Of),
     /// `None` if it was canceled
-    Picked(Result<Option<[f32; 3]>, String>),
+    Picked(Of, Result<Option<[f32; 3]>, String>),
     Save,
     /// The settings on the disk are different now, maybe from another window.
     Changed,
@@ -68,8 +72,9 @@ pub struct Page {
     center_lines: bool,
     /// The ones in the preview
     windows: windows::Windows,
-    picker: color::Picker,
-    show_picker: bool,
+    /// One for each of [`Of::ALL`]
+    pickers: [color::Picker; 3],
+    show_picker: Option<Of>,
     picking: bool,
     save_pending: bool,
     problem: Option<String>,
@@ -109,12 +114,42 @@ impl Page {
     /// Selects this light, or the last one if there are fewer.
     fn select(&mut self, light: usize) {
         self.selected = light.min(self.glint.lights.len() - 1);
-        self.picker.follow(self.light().color);
+        self.show_colors();
+    }
+
+    fn color(&self, of: Of) -> [f32; 3] {
+        let light = self.light();
+        match of {
+            Of::Light => light.color,
+            Of::Reflection => light.reflection_color.unwrap_or(light.color),
+            Of::BarOutline => self.glint.bar_outline_color.unwrap_or_else(|| {
+                let Color { r, g, b, .. } = preview::outline_color(&cosmic::theme::active());
+                [r, g, b]
+            }),
+        }
+    }
+
+    fn show_colors(&mut self) {
+        for of in Of::ALL {
+            let color = self.color(of);
+            self.pickers[of as usize].follow(color);
+        }
+    }
+
+    fn paint(&mut self, of: Of, color: Option<[f32; 3]>) -> Task<Message> {
+        let light = &mut self.glint.lights[self.selected];
+        match of {
+            Of::Light => light.color = color.unwrap_or(light.color),
+            Of::Reflection => light.reflection_color = color,
+            Of::BarOutline => self.glint.bar_outline_color = color,
+        }
+        self.change()
     }
 
     /// Saves at most every 50 ms, so dragging a slider stays smooth.
     fn change(&mut self) -> Task<Message> {
         self.before_reset = None;
+        self.show_colors();
         if std::mem::replace(&mut self.save_pending, true) {
             return Task::none();
         }
@@ -165,7 +200,7 @@ impl Page {
             .clamped();
         let mut page = Self {
             config,
-            picker: color::Picker::new(glint.lights[0].color),
+            pickers: Of::ALL.map(|_| color::Picker::new([1.0; 3])),
             glint,
             selected: 0,
             before_reset: None,
@@ -173,13 +208,14 @@ impl Page {
                 .and_then(|config| config.get(CENTER_LINES))
                 .unwrap_or(false),
             windows: Default::default(),
-            show_picker: false,
+            show_picker: None,
             picking: false,
             save_pending: false,
             problem,
             wallpaper_path: None,
             wallpaper: None,
         };
+        page.show_colors();
         let wallpaper = page.check_wallpaper();
         (page, wallpaper)
     }
@@ -192,9 +228,6 @@ impl Page {
                 self.change()
             }
             Message::Light(light) => {
-                if light.color != self.light().color {
-                    self.picker.follow(light.color);
-                }
                 self.glint.lights[self.selected] = light;
                 self.change()
             }
@@ -243,31 +276,30 @@ impl Page {
             }
             Message::ShowPicker(show) => {
                 self.show_picker = show;
+                self.show_colors(); // the desktop's own ones may be different by now
                 Task::none()
             }
-            Message::Color(change) => {
-                let color = self.picker.update(change, self.light().color);
-                if color == self.light().color {
+            Message::Color(of, change) => {
+                let before = self.color(of);
+                let color = self.pickers[of as usize].update(change);
+                if color == before {
                     return Task::none();
                 }
-                self.glint.lights[self.selected].color = color;
-                self.change()
+                self.paint(of, Some(color))
             }
-            Message::PickFromScreen => {
+            Message::Paint(of, color) => self.paint(of, color),
+            Message::PickFromScreen(of) => {
                 self.picking = true;
-                self.show_picker = false;
-                cosmic::task::future(async {
+                self.show_picker = None;
+                cosmic::task::future(async move {
                     let picked = tokio::task::spawn_blocking(pick::pick).await;
-                    Message::Picked(picked.unwrap_or_else(|err| Err(err.to_string())))
+                    Message::Picked(of, picked.unwrap_or_else(|err| Err(err.to_string())))
                 })
             }
-            Message::Picked(picked) => {
+            Message::Picked(of, picked) => {
                 self.picking = false;
                 match picked {
-                    Ok(Some(color)) => {
-                        let light = self.light();
-                        return self.update(Message::Light(Light { color, ..light }));
-                    }
+                    Ok(Some(color)) => return self.paint(of, Some(color)),
                     Ok(None) => {}
                     Err(problem) => self.problem = Some(problem),
                 }
@@ -319,7 +351,7 @@ impl Page {
         let space = cosmic::theme::spacing();
         // The options get the height they need, and the preview the rest, but always enough to be useful.
         widget::responsive(move |size| {
-            let preview = (size.height * 0.4).min(260.0);
+            let preview = (size.height * 0.35).min(260.0);
             let options = widget::column::with_capacity(2)
                 .push_maybe(
                     self.problem
@@ -339,7 +371,7 @@ impl Page {
                     self.center_lines,
                     self.windows.list(),
                     // a click next to the color field only closes it
-                    !self.show_picker,
+                    self.show_picker.is_none(),
                     self.wallpaper.clone(),
                 ))
                 .padding([0, space.space_m])
@@ -350,50 +382,8 @@ impl Page {
 
     fn options(&self, wide: bool) -> Element<'_, Message> {
         let light = self.light();
+        let glint = &self.glint;
         let space = cosmic::theme::spacing();
-        let option = move |label, control: Element<'static, Message>| {
-            widget::row::with_capacity(2)
-                .push(widget::text::body(label).width(Length::Fill))
-                .push(control)
-                .align_y(Alignment::Center)
-                .width(Length::Fill)
-        };
-        let toggler = |on, set: fn(&mut GlintConfig, bool)| {
-            let glint = self.glint.clone();
-            widget::toggler(on).on_toggle(move |on| {
-                let mut glint = glint.clone();
-                set(&mut glint, on);
-                Message::Set(glint)
-            })
-        };
-        let toggle = move |label, on, set: fn(&mut Light, bool)| {
-            let toggler = widget::toggler(on).on_toggle(move |on| {
-                let mut light = light;
-                set(&mut light, on);
-                Message::Light(light)
-            });
-            option(label, toggler.into())
-        };
-        let slider = move |label, range, value: f32, set: fn(&mut Light, f32)| {
-            widget::row::with_capacity(3)
-                .push(widget::text::body(label).width(Length::Fixed(80.0)))
-                .push(
-                    widget::slider(range, value, move |value| {
-                        let mut light = light;
-                        set(&mut light, value);
-                        Message::Light(light)
-                    })
-                    .step(0.01),
-                )
-                .push(
-                    widget::text::body(format!("{:.0} %", value * 100.0))
-                        .align_x(Alignment::End)
-                        .width(Length::Fixed(48.0)),
-                )
-                .align_y(Alignment::Center)
-                .spacing(space.space_xxs)
-                .width(Length::Fill)
-        };
 
         let reset = match &self.before_reset {
             Some(before) => {
@@ -401,117 +391,240 @@ impl Page {
             }
             None => widget::button::text("Reset").on_press(Message::Reset),
         };
-        let bar_outline = widget::tooltip(
-            option(
-                "Bar outline",
-                toggler(self.glint.bar_outline, |g, on| g.bar_outline = on).into(),
-            ),
-            widget::text::body("Open at the bottom, for bars without their own outline"),
-            widget::tooltip::Position::Top,
-        );
+        let enabled = widget::toggler(glint.enabled).on_toggle(set(glint, |g, on| g.enabled = on));
+        let center_lines = widget::toggler(self.center_lines).on_toggle(Message::CenterLines);
 
-        let range = widget::tooltip(
-            slider("Range", Light::RANGE, light.range, |l, v| l.range = v),
-            widget::text::body("How far the light reaches, 100 % is the height of the screen"),
-            widget::tooltip::Position::Top,
-        );
-        let falloff = widget::tooltip(
-            slider("Falloff", Light::FALLOFF, light.falloff, |l, v| {
-                l.falloff = v
-            }),
-            widget::text::body("How much darker it gets with distance, 100 % is like real light"),
-            widget::tooltip::Position::Top,
-        );
-
-        let pairs: [[Element<'_, Message>; 2]; 6] = [
-            [
-                slider("Brightness", 0.0..=1.0, light.brightness, |l, v| {
-                    l.brightness = v
-                })
-                .into(),
-                slider("Length", Light::LENGTH, light.length, |l, v| l.length = v).into(),
-            ],
-            [range.into(), falloff.into()],
-            [
-                slider("Reflection", 0.0..=1.0, light.reflection, |l, v| {
-                    l.reflection = v
-                })
-                .into(),
-                option(
-                    "Center lines",
-                    widget::toggler(self.center_lines)
-                        .on_toggle(Message::CenterLines)
-                        .into(),
-                )
-                .into(),
-            ],
-            [
-                slider("Light X", 0.0..=1.0, light.place[0], |l, v| l.place[0] = v).into(),
-                slider("Light Y", 0.0..=1.0, light.place[1], |l, v| l.place[1] = v).into(),
-            ],
-            [
-                toggle("Windows", light.windows, |l, on| l.windows = on).into(),
-                toggle("Popups and menus", light.popups, |l, on| l.popups = on).into(),
-            ],
-            [
-                toggle("Bar", light.bar, |l, on| l.bar = on).into(),
-                bar_outline.into(),
-            ],
-        ];
-
-        let pick = widget::button::text("Pick from screen")
-            .on_press_maybe((!self.picking).then_some(Message::PickFromScreen));
-        let name = option("Color", pick.into());
-        let color = self.picker.view(light.color, self.show_picker);
-        let mut lights = widget::row::with_capacity(self.glint.lights.len() + 3)
+        let mut lights = widget::row::with_capacity(glint.lights.len() + 3)
             .push(widget::text::body("Lights").width(Length::Fill))
             .align_y(Alignment::Center)
             .spacing(space.space_xxs);
-        if self.glint.lights.len() > 1 {
+        if glint.lights.len() > 1 {
             lights = lights.push(widget::button::text("Remove").on_press(Message::RemoveLight));
         }
-        for (index, light) in self.glint.lights.iter().enumerate() {
+        for (index, light) in glint.lights.iter().enumerate() {
             lights = lights.push(light_button(index, light.color, index == self.selected));
         }
-        if self.glint.lights.len() < GlintConfig::MAX_LIGHTS {
+        if glint.lights.len() < GlintConfig::MAX_LIGHTS {
             let add = widget::button::icon(widget::icon::from_name("list-add-symbolic"))
                 .on_press(Message::AddLight);
-            let hint = widget::text::body("Add a light");
-            lights = lights.push(widget::tooltip(add, hint, widget::tooltip::Position::Top));
+            lights = lights.push(hint(add, "Add a light"));
         }
 
-        let mut list = widget::list_column()
-            .list_item_padding([space.space_xxs / 2, space.space_s])
-            .add(
-                widget::row::with_capacity(3)
-                    .push(widget::text::body("Glint").width(Length::Fill))
-                    .push(reset)
-                    .push(toggler(self.glint.enabled, |g, on| g.enabled = on))
-                    .align_y(Alignment::Center)
-                    .spacing(space.space_m),
+        let pick = |of| {
+            widget::button::text("Pick from screen")
+                .on_press_maybe((!self.picking).then_some(Message::PickFromScreen(of)))
+        };
+        let picker = &self.pickers[Of::Light as usize];
+        let color = picker.numbers(Of::Light).push(picker.swatch(
+            Of::Light,
+            32.0,
+            self.show_picker == Some(Of::Light),
+            None,
+        ));
+        // A color that is the same as another one until it gets its own.
+        let own_color = |of: Of, chosen: bool, same: &'static str| {
+            let picker = &self.pickers[of as usize];
+            let same = widget::button::text(same)
+                .on_press_maybe(chosen.then_some(Message::Paint(of, None)));
+            let more = widget::column::with_capacity(2)
+                .push(picker.numbers(of))
+                .push(widget::row::with_capacity(2).push(pick(of)).push(same))
+                .spacing(space.space_xxs);
+            picker.swatch(of, 24.0, self.show_picker == Some(of), Some(more.into()))
+        };
+        let bar_outline = widget::row::with_capacity(2)
+            .push(own_color(
+                Of::BarOutline,
+                glint.bar_outline_color.is_some(),
+                "Like windows",
+            ))
+            .push(
+                widget::toggler(glint.bar_outline)
+                    .on_toggle(set(glint, |g, on| g.bar_outline = on)),
             )
-            .add(lights);
+            .align_y(Alignment::Center)
+            .spacing(space.space_xs);
+
+        let slide = |label, range, value, change: fn(&mut Light, f32)| {
+            slider(label, range, value, set_light(light, change))
+        };
+        let toggle = |label, on, change: fn(&mut Light, bool)| {
+            option(
+                label,
+                widget::toggler(on).on_toggle(set_light(light, change)),
+            )
+        };
+        let look = [
+            [
+                slide("Brightness", 0.0..=1.0, light.brightness, |l, v| {
+                    l.brightness = v
+                }),
+                slide("Reflection", 0.0..=1.0, light.reflection, |l, v| {
+                    l.reflection = v
+                }),
+            ],
+            [
+                slide("Length", Light::LENGTH, light.length, |l, v| l.length = v),
+                hint(
+                    slide(
+                        "Refl. length",
+                        Light::LENGTH,
+                        light.reflection_length,
+                        |l, v| l.reflection_length = v,
+                    ),
+                    "How long the reflection is, compared to the glint",
+                ),
+            ],
+            [
+                hint(
+                    slide("Softness", 0.0..=1.0, light.softness, |l, v| l.softness = v),
+                    "0 % ends the glint with a hard edge",
+                ),
+                option(
+                    "Refl. color",
+                    own_color(
+                        Of::Reflection,
+                        light.reflection_color.is_some(),
+                        "Like the light",
+                    ),
+                ),
+            ],
+            [
+                hint(
+                    slide("Range", Light::RANGE, light.range, |l, v| l.range = v),
+                    "How far the light reaches, 100 % is the height of the screen",
+                ),
+                hint(
+                    slide("Falloff", Light::FALLOFF, light.falloff, |l, v| {
+                        l.falloff = v
+                    }),
+                    "How much darker it gets with distance, 100 % is like real light",
+                ),
+            ],
+            [
+                slide("Light X", 0.0..=1.0, light.place[0], |l, v| l.place[0] = v),
+                slide("Light Y", 0.0..=1.0, light.place[1], |l, v| l.place[1] = v),
+            ],
+        ];
+        let shines_on = [
+            toggle("Windows", light.windows, |l, on| l.windows = on),
+            toggle("Popups", light.popups, |l, on| l.popups = on),
+            toggle("Bar", light.bar, |l, on| l.bar = on),
+        ];
+        let bar = [
+            hint(
+                slider(
+                    "Bar fade",
+                    0.0..=1.0,
+                    glint.bar_outline_fade,
+                    set(glint, |g, v| g.bar_outline_fade = v),
+                ),
+                "0 % closes the bar's outline, 100 % leaves only its upper edge",
+            ),
+            option("Bar outline", bar_outline),
+        ];
+
+        let add = |list, items| add(list, items, wide);
+        let list = widget::list_column().list_item_padding([space.space_xxs / 2, space.space_s]);
+        let first = widget::row::with_capacity(2)
+            .push(reset)
+            .push(enabled)
+            .align_y(Alignment::Center)
+            .spacing(space.space_xs);
+        let mut list = add(
+            list,
+            vec![option("Glint", first), option("Center lines", center_lines)],
+        )
+        .add(lights);
         list = if wide {
-            list.add(name.push(color).spacing(space.space_xs))
+            let row = widget::row::with_capacity(2).push(option("Color", pick(Of::Light)));
+            let row = row.push(color).align_y(Alignment::Center);
+            list.add(row.spacing(space.space_xs))
         } else {
-            list.add(name)
+            list.add(option("Color", pick(Of::Light)))
                 .add(widget::container(color).align_right(Length::Fill))
         };
-        for [left, right] in pairs {
-            list = if wide {
-                list.add(
-                    widget::row::with_capacity(2)
-                        .push(left)
-                        .push(right)
-                        .align_y(Alignment::Center)
-                        .spacing(space.space_m),
-                )
-            } else {
-                list.add(left).add(right)
-            };
+        for row in look {
+            list = add(list, row.into());
         }
-        list.into()
+        list = add(list, shines_on.into());
+        add(list, bar.into()).into()
     }
+}
+
+/// Next to each other, or below each other in a narrow window
+fn add<'a>(
+    list: widget::ListColumn<'a, Message>,
+    items: Vec<Element<'a, Message>>,
+    wide: bool,
+) -> widget::ListColumn<'a, Message> {
+    if wide {
+        let row = widget::row::with_children(items).align_y(Alignment::Center);
+        list.add(row.spacing(cosmic::theme::spacing().space_m))
+    } else {
+        items.into_iter().fold(list, widget::ListColumn::add)
+    }
+}
+
+/// A message with these settings and one change
+fn set<T>(glint: &GlintConfig, change: fn(&mut GlintConfig, T)) -> impl Fn(T) -> Message + 'static
+where
+    T: 'static,
+{
+    let glint = glint.clone();
+    move |value| {
+        let mut glint = glint.clone();
+        change(&mut glint, value);
+        Message::Set(glint)
+    }
+}
+
+fn set_light<T: 'static>(
+    light: Light,
+    change: fn(&mut Light, T),
+) -> impl Fn(T) -> Message + 'static {
+    move |value| {
+        let mut light = light;
+        change(&mut light, value);
+        Message::Light(light)
+    }
+}
+
+fn hint<'a>(what: impl Into<Element<'a, Message>>, text: &'static str) -> Element<'a, Message> {
+    let text = widget::text::body(text);
+    widget::tooltip(what, text, widget::tooltip::Position::Top).into()
+}
+
+fn option<'a>(
+    label: &'static str,
+    control: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    widget::row::with_capacity(2)
+        .push(widget::text::body(label).width(Length::Fill))
+        .push(control)
+        .align_y(Alignment::Center)
+        .width(Length::Fill)
+        .into()
+}
+
+fn slider<'a>(
+    label: &'static str,
+    range: RangeInclusive<f32>,
+    value: f32,
+    change: impl Fn(f32) -> Message + 'static,
+) -> Element<'a, Message> {
+    widget::row::with_capacity(3)
+        .push(widget::text::body(label).width(Length::Fixed(88.0)))
+        .push(widget::slider(range, value, change).step(0.01))
+        .push(
+            widget::text::body(format!("{:.0} %", value * 100.0))
+                .align_x(Alignment::End)
+                .width(Length::Fixed(48.0)),
+        )
+        .align_y(Alignment::Center)
+        .spacing(cosmic::theme::spacing().space_xxs)
+        .width(Length::Fill)
+        .into()
 }
 
 /// A dot in the light's color, and its number
@@ -613,6 +726,7 @@ mod tests {
                     ..Default::default()
                 },
             ],
+            ..Default::default()
         };
         let folder = std::env::temp_dir().join(format!("holyglint-reset-{}", std::process::id()));
         let mut page = Page {
@@ -665,7 +779,10 @@ mod tests {
         assert_eq!((page.selected, colors(&page)), (1, vec![[1.0; 3], red]));
 
         let _ = page.update(Message::Select(0));
-        let _ = page.update(Message::Color(color::Change::Typed(1, "0".into())));
+        let _ = page.update(Message::Color(
+            Of::Light,
+            color::Change::Typed(1, "0".into()),
+        ));
         assert_eq!(
             colors(&page),
             [[1.0, 0.0, 1.0], red],
@@ -676,6 +793,20 @@ mod tests {
             (page.selected, page.glint.lights[1].place),
             (0, [0.25, 0.5])
         );
+
+        // the reflection has the color of the light until it gets its own
+        assert_eq!(page.color(Of::Reflection), [1.0, 0.0, 1.0]);
+        let _ = page.update(Message::Color(
+            Of::Reflection,
+            color::Change::Typed(2, "0".into()),
+        ));
+        assert_eq!(
+            (page.color(Of::Light), page.color(Of::Reflection)),
+            ([1.0, 0.0, 1.0], red)
+        );
+        assert_eq!(page.glint.lights[1].reflection_color, None);
+        let _ = page.update(Message::Paint(Of::Reflection, None));
+        assert_eq!(page.color(Of::Reflection), [1.0, 0.0, 1.0]);
 
         let _ = page.update(Message::Select(1));
         let _ = page.update(Message::RemoveLight);

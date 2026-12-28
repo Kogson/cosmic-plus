@@ -153,6 +153,9 @@ struct Glint {
     place: [f32; 2],
     range: f32,
     falloff: f32,
+    softness: f32,
+    reflection_reach: f32,
+    reflection_color: [f32; 3],
 }
 
 impl Glint {
@@ -169,6 +172,9 @@ impl Glint {
             place,
             range: light.range,
             falloff: light.falloff,
+            softness: light.softness,
+            reflection_reach: reach * light.reflection_length,
+            reflection_color: light.reflection_color.unwrap_or(light.color),
         }
     }
 }
@@ -243,7 +249,7 @@ struct IndicatorSettings {
     color: [f32; 3],
     scale: f64,
     base: f32,
-    open_below: bool,
+    fade_below: f32,
     glints: [Glint; GlintConfig::MAX_LIGHTS],
 }
 type IndicatorCache = RefCell<HashMap<Key, (IndicatorSettings, PixelShaderElement)>>;
@@ -310,13 +316,13 @@ impl IndicatorShader {
             scale,
             color,
             1.0,
-            false,
+            0.0,
             |light| light.windows,
         )
     }
 
     /// Only the glint, for surfaces that draw their outline themselves,
-    /// or with a `line` below it that fades out towards the lower edge
+    /// or with a `line` in this color below it that fades out this much towards the lower edge
     pub fn glint<R: AsGlowRenderer>(
         renderer: &R,
         key: impl Into<Key>,
@@ -324,9 +330,10 @@ impl IndicatorShader {
         radius: [u8; 4],
         alpha: f32,
         scale: f64,
-        line: Option<[f32; 3]>,
+        line: Option<([f32; 3], f32)>,
         shines: fn(&Light) -> bool,
     ) -> PixelShaderElement {
+        let (color, fade_below) = line.unwrap_or_default();
         Self::build(
             renderer,
             key,
@@ -335,9 +342,9 @@ impl IndicatorShader {
             radius,
             alpha,
             scale,
-            line.unwrap_or_default(),
+            color,
             if line.is_some() { 1.0 } else { 0.0 },
-            line.is_some(),
+            fade_below,
             shines,
         )
     }
@@ -352,7 +359,7 @@ impl IndicatorShader {
         scale: f64,
         color: [f32; 3],
         base: f32,
-        open_below: bool,
+        fade_below: f32,
         shines: fn(&Light) -> bool,
     ) -> PixelShaderElement {
         let glints = FRAME_LIGHTS.get().map(|light| {
@@ -366,7 +373,7 @@ impl IndicatorShader {
             scale,
             color,
             base,
-            open_below,
+            fade_below,
             glints,
         };
 
@@ -413,7 +420,7 @@ impl IndicatorShader {
                     ),
                     Uniform::new("scale", scale as f32),
                     Uniform::new("base", base),
-                    Uniform::new("open_below", if open_below { 1.0_f32 } else { 0.0 }),
+                    Uniform::new("fade_below", fade_below),
                     Uniform::new(
                         "lights",
                         columns(glints.map(|g| [g.spot[0], g.spot[1], g.reach, g.brightness])),
@@ -426,6 +433,14 @@ impl IndicatorShader {
                         "light_lamps",
                         columns(glints.map(|g| [g.place[0], g.place[1], g.range, g.falloff])),
                     ),
+                    Uniform::new(
+                        "light_reflections",
+                        columns(glints.map(|g| {
+                            let [red, green, blue] = g.reflection_color;
+                            [red, green, blue, g.reflection_reach]
+                        })),
+                    ),
+                    Uniform::new("light_softness", glints.map(|g| g.softness)),
                 ],
                 Kind::Unspecified,
             );
@@ -541,10 +556,12 @@ pub fn init_shaders(renderer: &mut GlesRenderer) -> Result<(), GlesError> {
             UniformName::new("scale", UniformType::_1f),
             UniformName::new("radius", UniformType::_4f),
             UniformName::new("base", UniformType::_1f),
-            UniformName::new("open_below", UniformType::_1f),
+            UniformName::new("fade_below", UniformType::_1f),
             UniformName::new("lights", UniformType::Matrix4x4),
             UniformName::new("light_colors", UniformType::Matrix4x4),
             UniformName::new("light_lamps", UniformType::Matrix4x4),
+            UniformName::new("light_reflections", UniformType::Matrix4x4),
+            UniformName::new("light_softness", UniformType::_4f),
         ],
     )?;
     let rectangle_shader = renderer.compile_custom_pixel_shader(

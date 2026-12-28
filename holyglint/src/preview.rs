@@ -239,8 +239,15 @@ fn fade(value: f32, start: f32, end: f32) -> f32 {
     1.0 - t * t * (3.0 - 2.0 * t)
 }
 
-fn glow(at: Point, middle: Point, reach: f32) -> f32 {
-    fade(at.distance(middle) / reach, 0.1, 1.0)
+fn glow(at: Point, middle: Point, reach: f32, softness: f32) -> f32 {
+    let start = 0.98 + (0.1 - 0.98) * softness;
+    fade(at.distance(middle) / reach, start, 1.0)
+}
+
+/// The color of the active window's outline, chosen like cosmic-comp does
+pub fn outline_color(theme: &Theme) -> Color {
+    let cosmic = theme.cosmic();
+    Color::from(cosmic.window_hint.map_or(cosmic.accent_color(), Into::into))
 }
 
 /// The color of the glint at this point of an outline, and how much of the line below it covers.
@@ -259,11 +266,18 @@ fn shine(lights: &[Light], shape: Rectangle, at: Point) -> ([f32; 3], f32) {
             light.place[0] * SCREEN.width,
             light.place[1] * SCREEN.height,
         );
+        let facing = glow(at, spot, reach, light.softness);
+        let back = reach * light.reflection_length;
+        let opposite = light.reflection * glow(at, opposite, back, light.softness);
         let shine = light.brightness
             * light.arrives(at.distance(lamp) / SCREEN.height)
-            * glow(at, spot, reach).max(light.reflection * glow(at, opposite, reach));
-        for (color, own) in colors.iter_mut().zip(light.color) {
-            *color += own * shine;
+            * facing.max(opposite);
+        if shine > 0.0 {
+            let reflection = light.reflection_color.unwrap_or(light.color);
+            for (channel, color) in colors.iter_mut().enumerate() {
+                let mixed = light.color[channel] * facing + reflection[channel] * opposite;
+                *color += shine * mixed / (facing + opposite);
+            }
         }
         sum += shine;
         dark *= 1.0 - shine;
@@ -364,8 +378,7 @@ impl Preview<'_> {
     fn paint(&self, frame: &mut Frame, theme: &Theme, bounds: Rectangle) {
         let glint = self.glint;
         let cosmic = theme.cosmic();
-        // the active window's outline, chosen like cosmic-comp does
-        let line = Color::from(cosmic.window_hint.map_or(cosmic.accent_color(), Into::into));
+        let line = outline_color(theme);
         let area = screen(bounds);
         let scale = area.width / SCREEN.width;
 
@@ -378,12 +391,18 @@ impl Preview<'_> {
             } else {
                 |light| light.windows
             };
-            (shines, false, true, window.area, 24.0)
+            (shines, line, 0.0, true, window.area, 24.0)
         });
         let bar_shines: fn(&Light) -> bool = |light| light.bar;
-        let bar = (bar_shines, glint.bar_outline, false, BAR, 35.0);
+        let (bar_line, bar_fade) = if glint.bar_outline {
+            let color = glint.bar_outline_color.map_or(line, Color::from);
+            (color, glint.bar_outline_fade)
+        } else {
+            (line, 0.0)
+        };
+        let bar = (bar_shines, bar_line, bar_fade, false, BAR, 35.0);
         let text = Color::from(cosmic.on_bg_color());
-        for (shines, open_below, closeable, shape, radius) in windows.chain([bar]) {
+        for (shines, line, fade_below, closeable, shape, radius) in windows.chain([bar]) {
             let on_screen = shown(area, shape);
             frame.fill(
                 &round(on_screen, radius * scale),
@@ -396,11 +415,8 @@ impl Preview<'_> {
                 let at = Point::new((piece[0].x - area.x) / scale, (piece[0].y - area.y) / scale);
                 let (glint, cover) = shine(&lights, shape, at);
                 let mix = |from: f32, to: f32| from + (to - from) * cover;
-                let alpha = if open_below {
-                    fade((at.y - shape.y) / shape.height, 0.5, 0.9)
-                } else {
-                    1.0
-                };
+                let down = (at.y - shape.y) / shape.height;
+                let alpha = fade(down, 1.0 - fade_below, 1.4 - fade_below);
                 let color = Color::from_rgba(
                     mix(line.r, glint[0]),
                     mix(line.g, glint[1]),
@@ -654,6 +670,8 @@ mod tests {
             reflection: 0.0,
             falloff: 0.0,
             color,
+            // ends at the middle, so it can't mix with the glint
+            reflection_length: 0.5,
             ..Default::default()
         };
         let (red, blue) = ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
@@ -674,6 +692,16 @@ mod tests {
         };
         let (_, cover) = shine(&[real], shape, top);
         assert!((cover - 0.25).abs() < 1e-4, "{cover}");
+
+        let mirrored = Light {
+            length: 0.5,
+            reflection: 1.0,
+            reflection_color: Some(blue),
+            ..light(0.5, red)
+        };
+        assert_eq!(shine(&[mirrored], shape, top), (red, 0.5));
+        let bottom = Point::new(800.0, 600.0);
+        assert_eq!(shine(&[mirrored], shape, bottom), (blue, 0.5));
     }
 
     #[test]
@@ -689,6 +717,11 @@ mod tests {
 
     #[test]
     fn fade_goes_from_one_to_zero() {
+        let glow = |softness| {
+            let at = Point::new(90.0, 0.0);
+            glow(at, Point::ORIGIN, 100.0, softness)
+        };
+        assert!(glow(0.0) == 1.0 && glow(1.0) < 0.05, "hard and soft edge");
         let values = [0.0, 0.5, 0.7, 0.9, 2.0].map(|value| fade(value, 0.5, 0.9));
         assert_eq!((values[0], values[1]), (1.0, 1.0));
         assert!((values[2] - 0.5).abs() < 1e-4);

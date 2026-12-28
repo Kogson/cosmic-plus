@@ -23,7 +23,7 @@ use crate::{
 /// Glint over the border that a popup, panel or launcher draws itself, or a bar's outline.
 pub struct GlintElement(PixelShaderElement);
 
-/// `bar_line` is the outline's color if this is a bar.
+/// `bar_line` is the normal color for its outline if this is a bar.
 /// Only surfaces that announced rounded corners get one, others have no border we know of.
 pub fn push_glint<R>(
     renderer: &R,
@@ -45,7 +45,10 @@ pub fn push_glint<R>(
     };
     let config = GLINT.read();
     let shiny = config.enabled && config.lights.iter().any(shines);
-    let line = bar_line.filter(|_| config.bar_outline);
+    let line = bar_line.filter(|_| config.bar_outline).map(|color| {
+        let color = config.bar_outline_color.unwrap_or(color);
+        (color, config.bar_outline_fade)
+    });
     drop(config);
     if !(shiny || line.is_some()) || radii == [0; 4] || geometry.is_empty() {
         return;

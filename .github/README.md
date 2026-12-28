@@ -7,12 +7,12 @@ A light that glints on the outlines of your [COSMIC](https://system76.com/cosmic
 You change it in the HolyGlint app, and the desktop follows right away:
 
 - **Lights:** up to 4, each with its own place, look, and things it shines on
-- **Look:** your own color, brightness and length
+- **Look:** your own color, brightness, length and softness
 - **Distance:** light gets darker the farther it travels, like real light. You choose how far it reaches and how strongly it fades
-- **Reflection:** a second, weaker glint on the opposite side
+- **Reflection:** a second glint on the opposite side, with its own strength, length and color
 - **Place:** drag a light to any place on a small copy of your desktop, with center lines it can snap to, or set it with two sliders
 - **Where:** windows, the bar and popups, each on or off
-- **Bar outline:** a line around the bar that fades out at the bottom, for bars without their own outline
+- **Bar outline:** a line around the bar, for bars without their own outline. You choose its color, and how much it fades out towards the bottom
 
 > [!NOTE]
 > This is an early version. So far it has been tested on one PC (Pop!_OS 24.04, Nvidia).
@@ -64,6 +64,8 @@ To place the light, drag the dot in the preview, or use **Light X** and **Light 
 **+** next to **Lights** adds another light. The options below belong to the light that is selected, and you can select one in the list or by clicking its dot. Where two lights meet, the glint gets brighter and their colors mix.
 
 **Range** is how far a light reaches, and **Falloff** is how much darker it gets on the way. With a falloff of 0 %, every window is lit the same, no matter how far away it is.
+
+The reflection has the same color as its light, and the bar's outline the same as your windows, until you click their color and choose another one. **Like the light** and **Like windows** bring that back.
 
 **Pick from screen** takes any color you can see. The magnifier is live, so you can also pick from a video. Click to take the color, or press Esc to cancel.
 
