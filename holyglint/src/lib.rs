@@ -34,6 +34,8 @@ pub const APP_ID: &str = "io.github.kogson.HolyGlint";
 const COMP: &str = "com.system76.CosmicComp";
 /// Two options fit next to each other from this width on
 const WIDE: f32 = 560.0;
+/// As wide as the longest label, so what comes after them is in line
+const LABEL: Length = Length::Fixed(88.0);
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -360,7 +362,9 @@ impl Page {
                         .map(|text| widget::warning(text.as_str())),
                 )
                 .push(self.options(size.width >= WIDE))
-                .spacing(space.space_xs);
+                .spacing(space.space_xxs);
+            // inside, so the scrollbar is next to the options and not on top of them
+            let options = widget::container(options).padding([0, space.space_m]);
             widget::column::with_capacity(2)
                 .push(
                     widget::container(widget::scrollable(options))
@@ -375,7 +379,6 @@ impl Page {
                     self.show_picker.is_none(),
                     self.wallpaper.clone(),
                 ))
-                .padding([0, space.space_m])
                 .into()
         })
         .into()
@@ -392,16 +395,31 @@ impl Page {
             }
             None => widget::button::text("Reset").on_press(Message::Reset),
         };
-        let enabled = widget::toggler(glint.enabled).on_toggle(set(glint, |g, on| g.enabled = on));
-        let center_lines = widget::toggler(self.center_lines).on_toggle(Message::CenterLines);
+        let everything = beside(
+            vec![
+                option(
+                    "Glint",
+                    widget::toggler(glint.enabled).on_toggle(set(glint, |g, on| g.enabled = on)),
+                ),
+                option(
+                    "Center lines",
+                    widget::toggler(self.center_lines).on_toggle(Message::CenterLines),
+                ),
+                widget::container(reset.height(Length::Fixed(24.0)))
+                    .align_right(Length::Fill)
+                    .into(),
+            ],
+            wide,
+        );
 
-        let mut lights = widget::row::with_capacity(glint.lights.len() + 3)
-            .push(widget::text::body("Lights").width(Length::Fill))
+        let mut lights = widget::row::with_capacity(glint.lights.len() + 4)
+            .push(widget::text::heading("Lights").width(if wide { LABEL } else { Length::Shrink }))
             .align_y(Alignment::Center)
-            .spacing(space.space_xxs);
-        if glint.lights.len() > 1 {
-            lights = lights.push(widget::button::text("Remove").on_press(Message::RemoveLight));
-        }
+            .spacing(if wide {
+                space.space_xxs
+            } else {
+                space.space_xxxs
+            });
         for (index, light) in glint.lights.iter().enumerate() {
             lights = lights.push(light_button(index, light.color, index == self.selected));
         }
@@ -410,18 +428,35 @@ impl Page {
                 .on_press(Message::AddLight);
             lights = lights.push(hint(add, "Add a light"));
         }
+        lights = lights.push(widget::space::horizontal());
+        if glint.lights.len() > 1 {
+            let remove = widget::button::icon(widget::icon::from_name("edit-delete-symbolic"))
+                .on_press(Message::RemoveLight);
+            lights = lights.push(hint(remove, "Remove this light"));
+        }
 
         let pick = |of| {
             widget::button::text("Pick from screen")
                 .on_press_maybe((!self.picking).then_some(Message::PickFromScreen(of)))
         };
         let picker = &self.pickers[Of::Light as usize];
-        let color = picker.numbers(Of::Light).push(picker.swatch(
+        let numbers = picker.numbers(Of::Light).push(picker.swatch(
             Of::Light,
             32.0,
             self.show_picker == Some(Of::Light),
             None,
         ));
+        let color = if wide {
+            widget::row::with_capacity(2)
+                .push(option("Color", pick(Of::Light)))
+                .push(numbers)
+                .align_y(Alignment::Center)
+                .spacing(space.space_xs)
+                .into()
+        } else {
+            let numbers = widget::container(numbers).align_right(Length::Fill);
+            rows(vec![option("Color", pick(Of::Light)), numbers.into()])
+        };
         // A color that is the same as another one until it gets its own.
         let own_color = |of: Of, chosen: bool, same: &'static str| {
             let picker = &self.pickers[of as usize];
@@ -431,8 +466,86 @@ impl Page {
                 .push(picker.numbers(of))
                 .push(widget::row::with_capacity(2).push(pick(of)).push(same))
                 .spacing(space.space_xxs);
-            picker.swatch(of, 24.0, self.show_picker == Some(of), Some(more.into()))
+            // as high as a slider, so the options next to each other are in line
+            picker.swatch(of, 26.0, self.show_picker == Some(of), Some(more.into()))
         };
+
+        let slide = |label, range, value, change: fn(&mut Light, f32)| {
+            slider(label, range, value, set_light(light, change))
+        };
+        let toggle = |label, on, change: fn(&mut Light, bool)| {
+            option(
+                label,
+                widget::toggler(on).on_toggle(set_light(light, change)),
+            )
+        };
+        let look = group(
+            "Look",
+            vec![
+                slide("Brightness", 0.0..=1.0, light.brightness, |l, v| {
+                    l.brightness = v
+                }),
+                slide("Length", Light::LENGTH, light.length, |l, v| l.length = v),
+                hint(
+                    slide("Softness", 0.0..=1.0, light.softness, |l, v| l.softness = v),
+                    "0 % ends the glint with a hard edge",
+                ),
+            ],
+        );
+        let reflection = group(
+            "Reflection",
+            vec![
+                slide("Strength", 0.0..=1.0, light.reflection, |l, v| {
+                    l.reflection = v
+                }),
+                hint(
+                    slide("Length", Light::LENGTH, light.reflection_length, |l, v| {
+                        l.reflection_length = v
+                    }),
+                    "How long the reflection is, compared to the glint",
+                ),
+                option(
+                    "Color",
+                    own_color(
+                        Of::Reflection,
+                        light.reflection_color.is_some(),
+                        "Like the light",
+                    ),
+                ),
+            ],
+        );
+        let distance = group(
+            "Distance",
+            vec![
+                hint(
+                    slide("Range", Light::RANGE, light.range, |l, v| l.range = v),
+                    "How far the light reaches, 100 % is the height of the screen",
+                ),
+                hint(
+                    slide("Falloff", Light::FALLOFF, light.falloff, |l, v| {
+                        l.falloff = v
+                    }),
+                    "How much darker it gets with distance, 100 % is like real light",
+                ),
+            ],
+        );
+        let place = group(
+            "Place",
+            vec![
+                slide("Light X", 0.0..=1.0, light.place[0], |l, v| l.place[0] = v),
+                slide("Light Y", 0.0..=1.0, light.place[1], |l, v| l.place[1] = v),
+            ],
+        );
+        let shines_on = beside(
+            vec![
+                widget::text::heading("Shines on").width(LABEL).into(),
+                toggle("Windows", light.windows, |l, on| l.windows = on),
+                toggle("Popups", light.popups, |l, on| l.popups = on),
+                toggle("Bar", light.bar, |l, on| l.bar = on),
+            ],
+            wide,
+        );
+
         let bar_outline = widget::row::with_capacity(2)
             .push(own_color(
                 Of::BarOutline,
@@ -445,126 +558,68 @@ impl Page {
             )
             .align_y(Alignment::Center)
             .spacing(space.space_xs);
-
-        let slide = |label, range, value, change: fn(&mut Light, f32)| {
-            slider(label, range, value, set_light(light, change))
-        };
-        let toggle = |label, on, change: fn(&mut Light, bool)| {
-            option(
-                label,
-                widget::toggler(on).on_toggle(set_light(light, change)),
-            )
-        };
-        let look = [
-            [
-                slide("Brightness", 0.0..=1.0, light.brightness, |l, v| {
-                    l.brightness = v
-                }),
-                slide("Reflection", 0.0..=1.0, light.reflection, |l, v| {
-                    l.reflection = v
-                }),
-            ],
-            [
-                slide("Length", Light::LENGTH, light.length, |l, v| l.length = v),
+        let bar = beside(
+            vec![
+                option("Bar outline", bar_outline),
                 hint(
-                    slide(
-                        "Refl. length",
-                        Light::LENGTH,
-                        light.reflection_length,
-                        |l, v| l.reflection_length = v,
+                    slider(
+                        "Fade",
+                        0.0..=1.0,
+                        glint.bar_outline_fade,
+                        set(glint, |g, v| g.bar_outline_fade = v),
                     ),
-                    "How long the reflection is, compared to the glint",
+                    "0 % closes the bar's outline, 100 % leaves only its upper edge",
                 ),
             ],
-            [
-                hint(
-                    slide("Softness", 0.0..=1.0, light.softness, |l, v| l.softness = v),
-                    "0 % ends the glint with a hard edge",
-                ),
-                option(
-                    "Refl. color",
-                    own_color(
-                        Of::Reflection,
-                        light.reflection_color.is_some(),
-                        "Like the light",
-                    ),
-                ),
-            ],
-            [
-                hint(
-                    slide("Range", Light::RANGE, light.range, |l, v| l.range = v),
-                    "How far the light reaches, 100 % is the height of the screen",
-                ),
-                hint(
-                    slide("Falloff", Light::FALLOFF, light.falloff, |l, v| {
-                        l.falloff = v
-                    }),
-                    "How much darker it gets with distance, 100 % is like real light",
-                ),
-            ],
-            [
-                slide("Light X", 0.0..=1.0, light.place[0], |l, v| l.place[0] = v),
-                slide("Light Y", 0.0..=1.0, light.place[1], |l, v| l.place[1] = v),
-            ],
-        ];
-        let shines_on = [
-            toggle("Windows", light.windows, |l, on| l.windows = on),
-            toggle("Popups", light.popups, |l, on| l.popups = on),
-            toggle("Bar", light.bar, |l, on| l.bar = on),
-        ];
-        let bar = [
-            hint(
-                slider(
-                    "Bar fade",
-                    0.0..=1.0,
-                    glint.bar_outline_fade,
-                    set(glint, |g, v| g.bar_outline_fade = v),
-                ),
-                "0 % closes the bar's outline, 100 % leaves only its upper edge",
-            ),
-            option("Bar outline", bar_outline),
-        ];
+            wide,
+        );
 
-        let add = |list, items| add(list, items, wide);
-        let list = widget::list_column().list_item_padding([space.space_xxs / 2, space.space_s]);
-        let first = widget::row::with_capacity(2)
-            .push(reset)
-            .push(enabled)
-            .align_y(Alignment::Center)
-            .spacing(space.space_xs);
-        let mut list = add(
-            list,
-            vec![option("Glint", first), option("Center lines", center_lines)],
-        )
-        .add(lights);
-        list = if wide {
-            let row = widget::row::with_capacity(2).push(option("Color", pick(Of::Light)));
-            let row = row.push(color).align_y(Alignment::Center);
-            list.add(row.spacing(space.space_xs))
-        } else {
-            list.add(option("Color", pick(Of::Light)))
-                .add(widget::container(color).align_right(Length::Fill))
-        };
-        for row in look {
-            list = add(list, row.into());
-        }
-        list = add(list, shines_on.into());
-        add(list, bar.into()).into()
+        let selected_light = rows(vec![
+            lights.into(),
+            color,
+            beside(vec![look, reflection], wide),
+            beside(vec![distance, place], wide),
+            shines_on,
+        ]);
+        rows(vec![card(everything), card(selected_light), card(bar)])
     }
 }
 
 /// Next to each other, or below each other in a narrow window
-fn add<'a>(
-    list: widget::ListColumn<'a, Message>,
-    items: Vec<Element<'a, Message>>,
-    wide: bool,
-) -> widget::ListColumn<'a, Message> {
+fn beside(items: Vec<Element<'_, Message>>, wide: bool) -> Element<'_, Message> {
     if wide {
-        let row = widget::row::with_children(items).align_y(Alignment::Center);
-        list.add(row.spacing(cosmic::theme::spacing().space_m))
+        widget::row::with_children(items)
+            .align_y(Alignment::Center)
+            .spacing(cosmic::theme::spacing().space_m)
+            .into()
     } else {
-        items.into_iter().fold(list, widget::ListColumn::add)
+        rows(items)
     }
+}
+
+fn rows(items: Vec<Element<'_, Message>>) -> Element<'_, Message> {
+    widget::column::with_children(items)
+        .spacing(cosmic::theme::spacing().space_xxs)
+        .into()
+}
+
+/// Closer together than [`rows`], so it's easy to see what belongs together
+fn group<'a>(name: &'static str, mut options: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+    options.insert(0, widget::text::heading(name).into());
+    widget::column::with_children(options)
+        .spacing(cosmic::theme::spacing().space_xxxs)
+        .width(Length::Fill)
+        .into()
+}
+
+/// Around options that belong to the same thing
+fn card(options: Element<'_, Message>) -> Element<'_, Message> {
+    let space = cosmic::theme::spacing();
+    widget::container(options)
+        .class(cosmic::theme::Container::List)
+        .padding([space.space_xxs, space.space_s])
+        .width(Length::Fill)
+        .into()
 }
 
 /// A message with these settings and one change
@@ -615,7 +670,7 @@ fn slider<'a>(
     change: impl Fn(f32) -> Message + 'static,
 ) -> Element<'a, Message> {
     widget::row::with_capacity(3)
-        .push(widget::text::body(label).width(Length::Fixed(88.0)))
+        .push(widget::text::body(label).width(LABEL))
         .push(widget::slider(range, value, change).step(0.01))
         .push(
             widget::text::body(format!("{:.0} %", value * 100.0))
@@ -652,7 +707,7 @@ fn light_button<'a>(index: usize, color: [f32; 3], selected: bool) -> Element<'a
         .class(if selected {
             cosmic::theme::Button::Suggested
         } else {
-            cosmic::theme::Button::Text
+            cosmic::theme::Button::Standard
         })
         .padding([4, 10])
         .on_press(Message::Select(index))

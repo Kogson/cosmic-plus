@@ -32,9 +32,9 @@ use crate::{
 const SCREEN: Size = Size::new(1600.0, 900.0);
 const BAR: Rectangle = Rectangle {
     x: 20.0,
-    y: 810.0,
+    y: 806.0,
     width: 1560.0,
-    height: 70.0,
+    height: 84.0,
 };
 /// Space around it, so the dot stays visible at the edges
 const MARGIN: f32 = 12.0;
@@ -172,40 +172,45 @@ fn close_button(window: Rectangle) -> Point {
     Point::new(window.x + window.width - 12.0, window.y + 12.0)
 }
 
-/// The + and the words next to it, together in the middle of the bar
+/// The + and the words next to it, on one button in the middle of the bar
 struct AddButton {
+    area: Rectangle,
     plus: Point,
-    radius: f32,
+    arm: f32,
     words: Point,
     text_size: f32,
-    area: Rectangle,
 }
 
 fn add_button(screen: Rectangle) -> AddButton {
     let bar = shown(screen, BAR);
-    let radius = bar.height * 0.36;
-    let gap = radius * 0.8;
-    let text_size = (bar.height * 0.6).max(8.0);
+    // leaves some of the bar around it, but can still be read in a small window
+    let height = (bar.height * 0.76).round().max(12.0);
+    let text_size = height * 0.75;
+    let (arm, gap, end) = (height * 0.22, height * 0.35, height * 0.6);
     let words = <Renderer as text::Renderer>::Paragraph::with_text(text::Text {
         content: ADD,
         bounds: Size::INFINITE,
         size: text_size.into(),
         line_height: text::LineHeight::default(),
-        font: cosmic::font::default(),
+        font: cosmic::font::bold(),
         align_x: text::Alignment::Left,
         align_y: Vertical::Center,
         shaping: text::Shaping::default(),
         wrapping: text::Wrapping::None,
         ellipsize: text::Ellipsize::None,
     });
-    let width = 2.0 * radius + gap + words.min_width();
-    let left = bar.center_x() - width / 2.0;
+    let width = end + 2.0 * arm + gap + words.min_width() + end;
+    let middle = bar.center();
+    let left = middle.x - width / 2.0;
     AddButton {
-        plus: Point::new(left + radius, bar.center_y()),
-        radius,
-        words: Point::new(left + 2.0 * radius + gap, bar.center_y()),
+        area: Rectangle::new(
+            Point::new(left, middle.y - height / 2.0),
+            Size::new(width, height),
+        ),
+        plus: Point::new(left + end + arm, middle.y),
+        arm,
+        words: Point::new(left + end + 2.0 * arm + gap, middle.y),
         text_size,
-        area: Rectangle::new(Point::new(left, bar.y), Size::new(width, bar.height)),
     }
 }
 
@@ -285,7 +290,8 @@ fn shine(lights: &[Light], shape: Rectangle, at: Point) -> ([f32; 3], f32) {
         dark *= 1.0 - shine;
     }
     if sum > 0.0 {
-        (colors.map(|color| color / sum), 1.0 - dark)
+        // rounding can end a tiny bit above 1, and iced crashes with such a color
+        (colors.map(|color| (color / sum).min(1.0)), 1.0 - dark)
     } else {
         (colors, 0.0)
     }
@@ -377,6 +383,11 @@ impl Preview<'_> {
         })
     }
 
+    fn under(&self, bounds: Rectangle, cursor: mouse::Cursor) -> Option<Target> {
+        let at = cursor.position_in(bounds).filter(|_| self.can_drag)?;
+        self.target(screen(bounds), at)
+    }
+
     fn paint(&self, frame: &mut Frame, colors: Colors, bounds: Rectangle) {
         let glint = self.glint;
         let Colors { line, text, .. } = colors;
@@ -401,7 +412,7 @@ impl Preview<'_> {
         } else {
             (line, 0.0)
         };
-        let bar = (bar_shines, bar_line, bar_fade, false, BAR, 35.0);
+        let bar = (bar_shines, bar_line, bar_fade, false, BAR, BAR.height / 2.0);
         for (shines, line, fade_below, closeable, shape, radius) in windows.chain([bar]) {
             let on_screen = shown(area, shape);
             frame.fill(&round(on_screen, radius * scale), colors.window);
@@ -435,15 +446,14 @@ impl Preview<'_> {
         }
 
         let add = add_button(area);
-        frame.fill(&Path::circle(add.plus, add.radius), colors.button);
-        let arm = Vector::new((add.radius * 0.6).max(3.0), 0.0);
-        cross(frame, add.plus, arm, text);
+        frame.fill(&round(add.area, add.area.height / 2.0), colors.add);
+        cross(frame, add.plus, Vector::new(add.arm, 0.0), colors.on_add);
         frame.fill_text(canvas::Text {
             content: ADD.into(),
             position: add.words,
-            color: text,
+            color: colors.on_add,
             size: add.text_size.into(),
-            font: cosmic::font::default(),
+            font: cosmic::font::bold(),
             align_y: Vertical::Center,
             ..Default::default()
         });
@@ -496,7 +506,9 @@ struct Colors {
     line: Color,
     window: Color,
     text: Color,
-    button: Color,
+    /// The button that adds a window, and what is on it
+    add: Color,
+    on_add: Color,
 }
 
 #[derive(Default)]
@@ -564,14 +576,21 @@ impl canvas::Program<Message, Theme, Renderer> for Preview<'_> {
         renderer: &Renderer,
         theme: &Theme,
         bounds: Rectangle,
-        _: mouse::Cursor,
+        cursor: mouse::Cursor,
     ) -> Vec<Geometry> {
         let background = theme.cosmic().background(false);
+        let button = &theme.cosmic().accent_button;
+        let points_at_add = state.drag.is_none() && self.under(bounds, cursor) == Some(Target::Add);
         let colors = Colors {
             line: outline_color(theme),
             window: background.base.into(),
             text: theme.cosmic().on_bg_color().into(),
-            button: background.component.hover.into(),
+            add: if points_at_add {
+                button.hover.into()
+            } else {
+                button.base.into()
+            },
+            on_add: button.on.into(),
         };
         let shows = (
             bounds,
@@ -591,11 +610,7 @@ impl canvas::Program<Message, Theme, Renderer> for Preview<'_> {
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> mouse::Interaction {
-        let target = || {
-            let at = cursor.position_in(bounds).filter(|_| self.can_drag)?;
-            self.target(screen(bounds), at)
-        };
-        match (&state.drag, target()) {
+        match (&state.drag, self.under(bounds, cursor)) {
             (Some(Drag::Window(_, edges, _)), _) if *edges != Edges::default() => edges.cursor(),
             (Some(_), _) => mouse::Interaction::Grabbing,
             (None, Some(Target::Light(_))) => mouse::Interaction::Grab,
@@ -654,6 +669,9 @@ mod tests {
         assert_eq!(at(400.0, 422.0), Some(Target::Add));
         let button = add_button(screen).area;
         assert!((button.center_x() - 410.0).abs() < 0.01 && button.width > 40.0);
+        // it stays on the bar, so the glint on the bar's outline can be seen
+        let bar = shown(screen, BAR);
+        assert!(bar.y + 2.0 < button.y && button.y + button.height < bar.y + bar.height - 2.0);
         assert_eq!(at(39.0, 422.0), None);
         assert_eq!(holds(at(200.0, 200.0), 7), Grab);
         assert_eq!(holds(at(98.0, 200.0), 7), ResizingHorizontally);
@@ -726,6 +744,26 @@ mod tests {
         assert_eq!(shine(&[mirrored], shape, top), (red, 0.5));
         let bottom = Point::new(800.0, 600.0);
         assert_eq!(shine(&[mirrored], shape, bottom), (blue, 0.5));
+    }
+
+    #[test]
+    fn mixed_lights_are_real_colors() {
+        // rounding made this a tiny bit brighter than white, which crashed the app
+        let light = |x: f32, red: f32| Light {
+            place: [x, 0.4],
+            color: [1.0, red, red],
+            brightness: 0.62,
+            ..Default::default()
+        };
+        let lights = [light(0.45, 1.0), light(0.34, 0.15)];
+        let shape = Rectangle::new(Point::new(180.0, 130.0), Size::new(760.0, 500.0));
+        for x in 0..760 {
+            let at = Point::new(180.0 + x as f32, 130.0);
+            let (color, cover) = shine(&lights, shape, at);
+            for value in color.into_iter().chain([cover]) {
+                assert!((0.0..=1.0).contains(&value), "{value} at {x}");
+            }
+        }
     }
 
     #[test]

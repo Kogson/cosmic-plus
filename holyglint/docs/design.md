@@ -19,6 +19,8 @@ glint on/off, color, brightness, length, reflection, light position (drag a dot 
 **Menu:** fully manual, so there are no presets, only a Reset to the defaults. It can be undone until something else is changed, because a look made by hand is gone otherwise.
 - All options are above the preview. The preview always stays in view at the bottom, so every change can be seen.
 - Compact enough that nothing scrolls at the normal window size. Only the options scroll, and only in a window that is too small for them.
+- One box holds everything that belongs to the selected light, with the lights on top and a heading for each group. What counts for all lights is in its own boxes.
+- The button that adds a window stays inside the preview's bar, so the glint on the bar's outline can be seen.
 - Colors are RGB only. COSMIC's own picker can't leave out its Hex tab, so the menu gets its own.
 
 **Order of the new menu**, each step is tried out before the next one:

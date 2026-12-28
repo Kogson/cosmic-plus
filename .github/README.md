@@ -61,7 +61,7 @@ Open **HolyGlint** from the app library. Changes show up immediately and are sav
 
 To place the light, drag the dot in the preview, or use **Light X** and **Light Y**. **Center lines** shows the middle of the screen. While it is on, the dot snaps to a line when you get close.
 
-**+** next to **Lights** adds another light. The options below belong to the light that is selected, and you can select one in the list or by clicking its dot. Where two lights meet, the glint gets brighter and their colors mix.
+**+** next to **Lights** adds another light. The options in the same box belong to the light that is selected, and you can select one in the list or by clicking its dot. Where two lights meet, the glint gets brighter and their colors mix.
 
 **Range** is how far a light reaches, and **Falloff** is how much darker it gets on the way. With a falloff of 0 %, every window is lit the same, no matter how far away it is.
 
@@ -89,7 +89,7 @@ If the installer says the versions differ, HolyGlint has not been updated for th
 ## If something goes wrong
 
 - **No glint, and the app says "This is normal COSMIC":** either you picked COSMIC on the login screen, or COSMIC was updated (see above).
-- **No glint, and no message in the app:** check that **Glint** and the switches under **Show on** are on.
+- **No glint, and no message in the app:** check that **Glint** and the switches next to **Shines on** are on.
 - **The desktop crashes right after login:** log in again right away. If the last start was less than 30 seconds ago, HolyGlint starts normal COSMIC instead. Or pick **COSMIC** on the login screen.
 
 Please report problems [here](https://github.com/Kogson/holyglint/issues), not to System76, even if they look like a COSMIC bug. Include your graphics card, the output of `dpkg-query -W cosmic-comp`, and the messages from `journalctl -b _COMM=cosmic-comp`. Read through them first, because they can contain window titles or file names.
